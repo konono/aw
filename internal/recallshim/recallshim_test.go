@@ -1,0 +1,230 @@
+package recallshim
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// fakeBin writes an executable that prints its name and arguments, one per
+// line, so a test can see which program the shim ran and with what.
+func fakeBin(t *testing.T, dir, name string) string {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, name)
+	script := "#!/bin/sh\necho " + name + "\nfor a in \"$@\"; do printf '%s\\n' \"$a\"; done\n"
+	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+type shimEnv struct {
+	shimDir, binDir, awPath, workDir string
+}
+
+func setupShim(t *testing.T) shimEnv {
+	t.Helper()
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("sh not available")
+	}
+	root := t.TempDir()
+	e := shimEnv{
+		shimDir: filepath.Join(root, "shim dir"),
+		binDir:  filepath.Join(root, "bin"),
+		workDir: filepath.Join(root, "work", "repo"),
+	}
+	if err := os.MkdirAll(e.workDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	e.awPath = fakeBin(t, filepath.Join(root, "aw's bin"), "aw")
+	fakeBin(t, e.binDir, "claude")
+	if _, err := Install(e.shimDir, e.awPath, "test"); err != nil {
+		t.Fatalf("Install() error: %v", err)
+	}
+	return e
+}
+
+// run runs the shim the way claude-recall does: from the session folder,
+// with the shim directory first on PATH.
+func (e shimEnv) run(t *testing.T, env []string, args ...string) (lines []string, code int) {
+	t.Helper()
+	cmd := exec.Command(filepath.Join(e.shimDir, FileName), args...)
+	cmd.Dir = e.workDir
+	cmd.Env = append([]string{
+		"PATH=" + e.shimDir + ":" + e.binDir + ":/usr/bin:/bin",
+		"HOME=" + t.TempDir(),
+	}, env...)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		exitErr, ok := err.(*exec.ExitError)
+		if !ok {
+			t.Fatalf("running shim: %v", err)
+		}
+		code = exitErr.ExitCode()
+	}
+	return strings.Split(strings.TrimRight(string(out), "\n"), "\n"), code
+}
+
+func TestShim_ResumeRunsInAw(t *testing.T) {
+	e := setupShim(t)
+	got, code := e.run(t, nil, "-r", "abc-123")
+	want := []string{"aw", "run", "--", "claude", "-r", "abc-123"}
+	if code != 0 || strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Errorf("got %q (exit %d), want %q", got, code, want)
+	}
+
+	got, _ = e.run(t, nil, "--resume", "abc-123")
+	if got[0] != "aw" {
+		t.Errorf("--resume should go to aw, got %q", got)
+	}
+}
+
+func TestShim_Profile(t *testing.T) {
+	e := setupShim(t)
+	got, _ := e.run(t, []string{"AW_RECALL_PROFILE=wclaude"}, "-r", "abc")
+	want := []string{"aw", "run", "wclaude", "--", "claude", "-r", "abc"}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestShim_OtherUsesGoToRealClaude(t *testing.T) {
+	e := setupShim(t)
+	for _, args := range [][]string{
+		{"--version"},
+		{"-p", "two words"},
+		{"-r"}, // no session id: let the real claude show its picker
+		{"--mcp-config", "x.json", "Use the recall tools"},
+	} {
+		got, code := e.run(t, nil, args...)
+		want := append([]string{"claude"}, args...)
+		if code != 0 || strings.Join(got, "|") != strings.Join(want, "|") {
+			t.Errorf("args %q: got %q (exit %d), want %q", args, got, code, want)
+		}
+	}
+}
+
+func TestShim_Modes(t *testing.T) {
+	e := setupShim(t)
+
+	if got, _ := e.run(t, []string{"AW_RECALL_MODE=host"}, "-r", "abc"); got[0] != "claude" {
+		t.Errorf("host mode should run the real claude, got %q", got)
+	}
+	if got, _ := e.run(t, []string{"AW_RECALL_MODE=auto"}, "-r", "abc"); got[0] != "claude" {
+		t.Errorf("auto mode without an aw config should run the real claude, got %q", got)
+	}
+
+	// an aw config in a parent folder counts
+	if err := os.WriteFile(filepath.Join(filepath.Dir(e.workDir), ".aw.yml"), []byte("profiles: {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := e.run(t, []string{"AW_RECALL_MODE=auto"}, "-r", "abc"); got[0] != "aw" {
+		t.Errorf("auto mode with .aw.yml in a parent should run aw, got %q", got)
+	}
+
+	got, code := e.run(t, []string{"AW_RECALL_MODE=bogus"}, "-r", "abc")
+	if code != 2 || !strings.Contains(strings.Join(got, "\n"), "unknown AW_RECALL_MODE") {
+		t.Errorf("unknown mode: got %q (exit %d), want exit 2 with a message", got, code)
+	}
+}
+
+func TestShim_NoRealClaude(t *testing.T) {
+	e := setupShim(t)
+	if err := os.Remove(filepath.Join(e.binDir, "claude")); err != nil {
+		t.Fatal(err)
+	}
+	got, code := e.run(t, nil, "--version")
+	if code != 127 || !strings.Contains(strings.Join(got, "\n"), "no claude found") {
+		t.Errorf("got %q (exit %d), want exit 127", got, code)
+	}
+}
+
+func TestShim_SkipsItselfThroughSymlinkedPathEntry(t *testing.T) {
+	e := setupShim(t)
+	link := filepath.Join(t.TempDir(), "shim-link")
+	if err := os.Symlink(e.shimDir, link); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(filepath.Join(e.shimDir, FileName), "--version")
+	cmd.Dir = e.workDir
+	cmd.Env = []string{"PATH=" + link + ":" + e.shimDir + ":" + e.binDir + ":/usr/bin:/bin"}
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("shim failed: %v\n%s", err, out)
+	}
+	if !strings.HasPrefix(string(out), "claude\n") {
+		t.Errorf("shim should skip itself and run the real claude, got %q", out)
+	}
+}
+
+func TestRender_RejectsRelativeAwPath(t *testing.T) {
+	if _, err := Render("aw", "test"); err == nil {
+		t.Error("a relative aw path should be rejected")
+	}
+}
+
+func TestInstall_RefusesForeignFileAndUpdatesOwn(t *testing.T) {
+	dir := t.TempDir()
+	foreign := filepath.Join(dir, FileName)
+	if err := os.WriteFile(foreign, []byte("#!/bin/sh\necho mine\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Install(dir, "/usr/local/bin/aw", "1"); err == nil {
+		t.Error("Install should refuse to replace a file it did not create")
+	}
+	if b, _ := os.ReadFile(foreign); string(b) != "#!/bin/sh\necho mine\n" {
+		t.Error("the foreign file must be left untouched")
+	}
+
+	dir2 := t.TempDir()
+	if _, err := Install(dir2, "/usr/local/bin/aw", "1"); err != nil {
+		t.Fatal(err)
+	}
+	path, err := Install(dir2, "/opt/aw/bin/aw", "2")
+	if err != nil {
+		t.Fatalf("reinstall over its own shim: %v", err)
+	}
+	b, _ := os.ReadFile(path)
+	if !strings.Contains(string(b), "AW='/opt/aw/bin/aw'") || !strings.Contains(string(b), "(aw 2)") {
+		t.Errorf("reinstall should update the shim, got:\n%s", b)
+	}
+	info, _ := os.Stat(path)
+	if info.Mode().Perm()&0o111 == 0 {
+		t.Errorf("shim should be executable, mode %v", info.Mode())
+	}
+}
+
+func TestUninstall(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "recall-shim")
+	if removed, err := Uninstall(dir); err != nil || removed {
+		t.Errorf("nothing installed: got %v, %v", removed, err)
+	}
+	if _, err := Install(dir, "/usr/local/bin/aw", "1"); err != nil {
+		t.Fatal(err)
+	}
+	if removed, err := Uninstall(dir); err != nil || !removed {
+		t.Fatalf("Uninstall() = %v, %v", removed, err)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Errorf("empty shim dir should be removed, got err=%v", err)
+	}
+
+	other := t.TempDir()
+	if err := os.WriteFile(filepath.Join(other, FileName), []byte("mine"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Uninstall(other); err == nil {
+		t.Error("Uninstall should refuse a file it did not create")
+	}
+}
+
+func TestShellQuote(t *testing.T) {
+	if got := shellQuote("/a b/it's/aw"); got != `'/a b/it'\''s/aw'` {
+		t.Errorf("shellQuote = %s", got)
+	}
+}
