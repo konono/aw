@@ -49,11 +49,12 @@ func claudeProjectDirName(dir string) (name string, ok bool) {
 	return name, true
 }
 
-// claudeProjectsShadowDir is a sibling of the tool's staging directory that is
-// mounted over toolContainerDir/projects. aw's own staging directory is
-// mounted into the container as a whole, and its projects/ still holds the
-// aw-only transcripts of every project; the shadow hides them so a container
-// only sees the current project.
+// claudeProjectsShadowDir is a sibling of the tool's staging directory. Each
+// project gets its own directory under it, which is mounted over
+// toolContainerDir/projects. aw's own staging directory is mounted into the
+// container as a whole, and its projects/ still holds the aw-only transcripts
+// of every project; the shadow hides them so a container only sees the
+// current project.
 const claudeProjectsShadowDir = "claude-projects-shadow"
 
 // toContainerPath maps a host path to the path the container sees. A
@@ -72,8 +73,9 @@ var toContainerPath = platform.ToContainerPath
 //
 // So the container sees neither the host's nor aw's transcripts of other
 // projects. A transcript Claude Code writes for some other folder it was
-// started in inside the container lands in the shadow directory, which is
-// shared by aw containers but never by the host.
+// started in inside the container lands in the shadow directory. The shadow
+// belongs to the current project alone, so containers of other projects never
+// see it, and the host does not either.
 //
 // Before the first mount, transcripts the container wrote to aw's staging
 // directory for this project are copied over without replacing anything on
@@ -114,7 +116,7 @@ func claudeProjectsMounts(ec *pipeline.ExecutionContext, tool, toolStageDir, too
 		fmt.Fprintf(os.Stderr, "Copied %d file(s) of earlier aw sessions to %s (nothing was overwritten)\n", n, hostDir)
 	}
 
-	shadowDir := filepath.Join(filepath.Dir(toolStageDir), claudeProjectsShadowDir)
+	shadowDir := filepath.Join(filepath.Dir(toolStageDir), claudeProjectsShadowDir, containerName)
 	// The mount point for the project is created up front so the runtime
 	// does not have to.
 	if err := os.MkdirAll(filepath.Join(shadowDir, containerName), 0o700); err != nil {

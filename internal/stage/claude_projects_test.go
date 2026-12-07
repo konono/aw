@@ -76,6 +76,18 @@ func (f projectsFixture) projectName(t *testing.T) string {
 	return name
 }
 
+// containerProjectName is the directory name Claude Code in the container
+// uses for the fixture's project: earlier aw sessions were saved under it. It
+// differs from projectName on Windows (C:\x -> /c/x).
+func (f projectsFixture) containerProjectName(t *testing.T) string {
+	t.Helper()
+	name, ok := claudeProjectDirName(platform.ToContainerPath(f.workDir))
+	if !ok {
+		t.Fatalf("container path for %q is not reproducible", f.workDir)
+	}
+	return name
+}
+
 func writeFile(t *testing.T, path, content string, mtime time.Time) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -120,7 +132,7 @@ func TestClaudeProjectsMount_MountsOnlyTheCurrentProject(t *testing.T) {
 		t.Fatal("container path is not reproducible")
 	}
 
-	wantShadow := filepath.Join(filepath.Dir(f.stageDir), claudeProjectsShadowDir)
+	wantShadow := filepath.Join(filepath.Dir(f.stageDir), claudeProjectsShadowDir, containerName)
 	if shadow.Source != wantShadow || shadow.Target != "/home/agent/.claude/projects" {
 		t.Errorf("shadow mount = %+v, want %s -> /home/agent/.claude/projects", shadow, wantShadow)
 	}
@@ -161,6 +173,37 @@ func TestClaudeProjectsMount_HidesOtherProjectsInTheStagingDir(t *testing.T) {
 	containerName, _ := claudeProjectDirName(platform.ToContainerPath(f.workDir))
 	if _, ok := visible["/home/agent/.claude/projects/"+containerName]; !ok {
 		t.Errorf("the current project should be visible, got %v", visible)
+	}
+}
+
+// A transcript Claude Code writes in one project's container for some other
+// folder lands in the shadow; another project's container must not see it.
+func TestClaudeProjectsMount_ShadowIsPerProject(t *testing.T) {
+	f := newProjectsFixture(t, profile.Profile{})
+	other := filepath.Join(filepath.Dir(f.workDir), "other-repo")
+	if err := os.MkdirAll(other, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	msA, err := claudeProjectsMounts(f.ec, "claude", f.stageDir, "/home/agent/.claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// project A's container starts Claude Code in folder C
+	writeFile(t, filepath.Join(msA[0].Source, "-folder-c", "c.jsonl"), "from A", time.Time{})
+
+	ecB := *f.ec
+	ecB.WorkDir = other
+	msB, err := claudeProjectsMounts(&ecB, "claude", f.stageDir, "/home/agent/.claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if msA[0].Source == msB[0].Source {
+		t.Fatalf("projects A and B share the shadow dir %s", msA[0].Source)
+	}
+	visible := containerView(t, append([]docker.Mount{{Source: f.stageDir, Target: "/home/agent/.claude"}}, msB...))
+	if _, ok := visible["/home/agent/.claude/projects/-folder-c/c.jsonl"]; ok {
+		t.Error("project B's container sees a transcript project A's container wrote")
 	}
 }
 
@@ -244,9 +287,8 @@ func TestClaudeProjectsMount_Skipped(t *testing.T) {
 
 func TestClaudeProjectsMount_MigratesWithoutOverwriting(t *testing.T) {
 	f := newProjectsFixture(t, profile.Profile{})
-	name := f.projectName(t)
-	oldDir := filepath.Join(f.stageDir, "projects", name)
-	hostDir := filepath.Join(f.home, ".claude", "projects", name)
+	oldDir := filepath.Join(f.stageDir, "projects", f.containerProjectName(t))
+	hostDir := filepath.Join(f.home, ".claude", "projects", f.projectName(t))
 	old := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
 
 	writeFile(t, filepath.Join(oldDir, "aw-session.jsonl"), "from aw", old)
@@ -288,9 +330,8 @@ func TestClaudeProjectsMount_MigratesWithoutOverwriting(t *testing.T) {
 
 func TestClaudeProjectsMount_MigratesOnlyOnce(t *testing.T) {
 	f := newProjectsFixture(t, profile.Profile{})
-	name := f.projectName(t)
-	oldDir := filepath.Join(f.stageDir, "projects", name)
-	hostDir := filepath.Join(f.home, ".claude", "projects", name)
+	oldDir := filepath.Join(f.stageDir, "projects", f.containerProjectName(t))
+	hostDir := filepath.Join(f.home, ".claude", "projects", f.projectName(t))
 	writeFile(t, filepath.Join(oldDir, "s.jsonl"), "aw", time.Time{})
 
 	if _, err := claudeProjectsMounts(f.ec, "claude", f.stageDir, "/home/agent/.claude"); err != nil {
