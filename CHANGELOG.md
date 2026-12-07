@@ -6,6 +6,24 @@
 
 * `launch: zellij` and the `zellij:` profile section are no longer supported. Use `launch: shell`, `launch: claude`, or another supported launcher instead. For multi-pane layouts, run [zellij](https://zellij.dev) externally.
 
+## [7.0.0](https://github.com/konono/aw/compare/v6.2.0...v7.0.0) (2026-12-07)
+
+
+### ⚠ BREAKING CHANGES
+
+* share Claude Code transcripts with the host by default ([#199](https://github.com/konono/aw/issues/199))
+
+### Features
+
+* **recall-shim:** resume claude-recall sessions in an aw container ([#200](https://github.com/konono/aw/issues/200)) ([579a2dc](https://github.com/konono/aw/commit/579a2dc7433ef9c68e2d7232fcd2eb9cbf3ae776))
+* share Claude Code transcripts with the host by default ([#199](https://github.com/konono/aw/issues/199)) ([c8a8d2a](https://github.com/konono/aw/commit/c8a8d2ae7227e21613e13124c345f816e497d57a))
+
+
+### Bug Fixes
+
+* **entrypoint:** keep passthrough arguments intact ([#198](https://github.com/konono/aw/issues/198)) ([5a736f7](https://github.com/konono/aw/commit/5a736f712ee3e9998636aface3a3e73147188004))
+* **sync:** follow symlinked directories when syncing tool config ([#197](https://github.com/konono/aw/issues/197)) ([6adff4d](https://github.com/konono/aw/commit/6adff4d292e689d8e706d97c56eebc57ec85c935))
+
 ## [6.2.0](https://github.com/konono/aw/compare/v6.1.1...v6.2.0) (2026-12-04)
 
 
