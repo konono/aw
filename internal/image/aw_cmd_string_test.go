@@ -98,3 +98,82 @@ func TestAwExec_UsesAwCmdString(t *testing.T) {
 		t.Error(`aw_exec must not join arguments with "$*" (it re-splits them on spaces)`)
 	}
 }
+
+// TestAwExec_SessionLogPreservesArguments runs aw_exec with AW_SESSION_LOG=1,
+// which hands the command to util-linux script(1) through AW_EXEC_CMD, and
+// checks the command receives the same argv as on the normal path.
+func TestAwExec_SessionLogPreservesArguments(t *testing.T) {
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("bash not available")
+	}
+	scriptBin, err := exec.LookPath("script")
+	if err != nil {
+		t.Skip("script not available")
+	}
+	// The container's script(1) is util-linux; BSD/macOS script has no -c.
+	if out, err := exec.Command(scriptBin, "--version").CombinedOutput(); err != nil || !strings.Contains(string(out), "util-linux") {
+		t.Skip("needs util-linux script(1)")
+	}
+
+	re := regexp.MustCompile(`(?ms)^aw_exec\(\) \{\n.*?^\}\n`)
+	awExec := re.FindString(string(InitScript()))
+	if awExec == "" {
+		t.Fatal("aw_exec() not found in aw-init.sh")
+	}
+
+	dir := t.TempDir()
+	binDir := filepath.Join(dir, "bin")
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	outFile := filepath.Join(dir, "argv")
+	// show records its argv; pty-logger is a stand-in that exits at once.
+	for name, body := range map[string]string{
+		"show":       "#!/bin/sh\nfor a in \"$@\"; do printf '<%s>\\n' \"$a\"; done > \"$AW_TEST_OUT\"\n",
+		"pty-logger": "#!/bin/sh\nexit 0\n",
+	} {
+		if err := os.WriteFile(filepath.Join(binDir, name), []byte(body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	envFile := filepath.Join(dir, "env.sh")
+	if err := os.WriteFile(envFile, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// show is given by full path: bash -l reads /etc/profile, which may
+	// reset PATH.
+	args := []string{filepath.Join(binDir, "show"), "-p", "two words", "", "it's", `"q"`, "x\ny", "$HOME", "*"}
+	quoted := make([]string, len(args))
+	for i, a := range args {
+		quoted[i] = "'" + strings.ReplaceAll(a, "'", `'\''`) + "'"
+	}
+	runner := "aw_log() { :; }\n" + awCmdStringFunc(t) + awExec +
+		"aw_exec " + strings.Join(quoted, " ") + "\n"
+	runnerPath := filepath.Join(dir, "run.sh")
+	if err := os.WriteFile(runnerPath, []byte(runner), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	cmd := exec.Command("bash", runnerPath)
+	cmd.Dir = dir
+	cmd.Env = []string{
+		"PATH=" + binDir + ":/usr/bin:/bin",
+		"AW_SESSION_LOG=1",
+		"AW_HOME=" + filepath.Join(dir, "home"),
+		"AW_ENV_FILE=" + envFile,
+		"AW_TEST_OUT=" + outFile,
+	}
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("aw_exec failed: %v\n%s", err, out)
+	}
+	b, err := os.ReadFile(outFile)
+	if err != nil {
+		t.Fatalf("the command did not run: %v", err)
+	}
+	got := strings.Split(strings.TrimRight(string(b), "\n"), "\n")
+	want := []string{"<-p>", "<two words>", "<>", "<it's>", `<"q">`, "<x", "y>", "<$HOME>", "<*>"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
