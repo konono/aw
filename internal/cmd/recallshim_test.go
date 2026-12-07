@@ -2,10 +2,14 @@ package cmd
 
 import (
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
 func TestShellQuoteForAlias(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the alias is for POSIX shells")
+	}
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 

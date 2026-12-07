@@ -4,9 +4,19 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
+
+// skipOnWindows skips tests that execute the shell shim or rely on Unix
+// permission bits. claude-recall and the shim target macOS and Linux.
+func skipOnWindows(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the recall shim is a POSIX shell script")
+	}
+}
 
 // fakeBin writes an executable that prints its name and arguments, one per
 // line, so a test can see which program the shim ran and with what.
@@ -29,6 +39,7 @@ type shimEnv struct {
 
 func setupShim(t *testing.T) shimEnv {
 	t.Helper()
+	skipOnWindows(t)
 	if _, err := exec.LookPath("sh"); err != nil {
 		t.Skip("sh not available")
 	}
@@ -169,6 +180,7 @@ func TestRender_RejectsRelativeAwPath(t *testing.T) {
 }
 
 func TestInstall_RefusesForeignFileAndUpdatesOwn(t *testing.T) {
+	skipOnWindows(t)
 	dir := t.TempDir()
 	foreign := filepath.Join(dir, FileName)
 	if err := os.WriteFile(foreign, []byte("#!/bin/sh\necho mine\n"), 0o755); err != nil {
@@ -200,6 +212,7 @@ func TestInstall_RefusesForeignFileAndUpdatesOwn(t *testing.T) {
 }
 
 func TestUninstall(t *testing.T) {
+	skipOnWindows(t)
 	dir := filepath.Join(t.TempDir(), "recall-shim")
 	if removed, err := Uninstall(dir); err != nil || removed {
 		t.Errorf("nothing installed: got %v, %v", removed, err)
