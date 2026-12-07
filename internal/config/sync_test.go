@@ -449,3 +449,123 @@ func TestSyncSettings_OverwritesStaleDirsWhenHostDirExists(t *testing.T) {
 		t.Error("malicious hook should have been removed after sync")
 	}
 }
+
+func TestSyncSettings_FollowsSymlinkedDirectories(t *testing.T) {
+	root := t.TempDir()
+	claudeHome := filepath.Join(root, "home", ".claude")
+	containerHome := t.TempDir()
+
+	// skills/find-skills -> ../../.agents/skills/find-skills, as skill installers do
+	realSkill := filepath.Join(root, "home", ".agents", "skills", "find-skills")
+	if err := os.MkdirAll(filepath.Join(realSkill, "refs"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(realSkill, "SKILL.md"), []byte("skill"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(realSkill, "refs", "a.md"), []byte("ref"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	skillsDir := filepath.Join(claudeHome, "skills")
+	if err := os.MkdirAll(skillsDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../../.agents/skills/find-skills", filepath.Join(skillsDir, "find-skills")); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := NewSyncer().SyncToolSettings(claudeHome, containerHome, ClaudeSyncSpec); err != nil {
+		t.Fatalf("SyncToolSettings() error: %v", err)
+	}
+
+	for rel, want := range map[string]string{
+		"skills/find-skills/SKILL.md":  "skill",
+		"skills/find-skills/refs/a.md": "ref",
+	} {
+		got, err := os.ReadFile(filepath.Join(containerHome, rel))
+		if err != nil {
+			t.Fatalf("reading %s: %v", rel, err)
+		}
+		if string(got) != want {
+			t.Errorf("%s = %q, want %q", rel, got, want)
+		}
+	}
+	info, err := os.Lstat(filepath.Join(containerHome, "skills", "find-skills"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !info.IsDir() {
+		t.Errorf("skills/find-skills should be copied as a real directory, got mode %v", info.Mode())
+	}
+}
+
+func TestSyncSettings_SymlinkedTopLevelDirectory(t *testing.T) {
+	root := t.TempDir()
+	claudeHome := filepath.Join(root, ".claude")
+	containerHome := t.TempDir()
+
+	realSkills := filepath.Join(root, "dotfiles", "skills")
+	if err := os.MkdirAll(realSkills, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(realSkills, "x.md"), []byte("x"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(claudeHome, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(realSkills, filepath.Join(claudeHome, "skills")); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := NewSyncer().SyncToolSettings(claudeHome, containerHome, ClaudeSyncSpec); err != nil {
+		t.Fatalf("SyncToolSettings() error: %v", err)
+	}
+	if got, err := os.ReadFile(filepath.Join(containerHome, "skills", "x.md")); err != nil || string(got) != "x" {
+		t.Errorf("skills/x.md = %q, %v; want %q", got, err, "x")
+	}
+}
+
+func TestSyncSettings_SymlinkCycleTerminates(t *testing.T) {
+	claudeHome := t.TempDir()
+	containerHome := t.TempDir()
+
+	skill := filepath.Join(claudeHome, "skills", "loop")
+	if err := os.MkdirAll(skill, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(skill, "SKILL.md"), []byte("loop"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	// skills/loop/self -> .. (points back at skills/)
+	if err := os.Symlink("..", filepath.Join(skill, "self")); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := NewSyncer().SyncToolSettings(claudeHome, containerHome, ClaudeSyncSpec); err != nil {
+		t.Fatalf("SyncToolSettings() error: %v", err)
+	}
+	if got, err := os.ReadFile(filepath.Join(containerHome, "skills", "loop", "SKILL.md")); err != nil || string(got) != "loop" {
+		t.Errorf("skills/loop/SKILL.md = %q, %v; want %q", got, err, "loop")
+	}
+}
+
+func TestSyncSettings_DanglingSymlinkIsSkipped(t *testing.T) {
+	claudeHome := t.TempDir()
+	containerHome := t.TempDir()
+
+	skills := filepath.Join(claudeHome, "skills")
+	if err := os.MkdirAll(skills, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("does-not-exist", filepath.Join(skills, "gone")); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := NewSyncer().SyncToolSettings(claudeHome, containerHome, ClaudeSyncSpec); err != nil {
+		t.Fatalf("SyncToolSettings() error: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(containerHome, "skills", "gone")); !os.IsNotExist(err) {
+		t.Errorf("dangling symlink should be skipped, got err=%v", err)
+	}
+}

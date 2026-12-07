@@ -281,13 +281,32 @@ func patchCodexConfigForContainer(credentialsStore string) Patcher {
 	}
 }
 
+// copyDir copies the tree at src to dst. Symlinks to directories are
+// followed, so a skill installed as a symlink (skills/foo -> ../../.agents/
+// skills/foo) is copied as a directory instead of failing as an unreadable
+// file. Each real directory is copied at most once per path chain, so a
+// symlink cycle stops instead of recursing forever.
 func copyDir(src, dst string) error {
-	return filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
+	return copyDirVisited(src, dst, map[string]bool{})
+}
+
+func copyDirVisited(src, dst string, visiting map[string]bool) error {
+	real, err := filepath.EvalSymlinks(src)
+	if err != nil {
+		return err
+	}
+	if visiting[real] {
+		return nil
+	}
+	visiting[real] = true
+	defer delete(visiting, real)
+
+	return filepath.WalkDir(real, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 
-		rel, err := filepath.Rel(src, path)
+		rel, err := filepath.Rel(real, path)
 		if err != nil {
 			return err
 		}
@@ -295,6 +314,11 @@ func copyDir(src, dst string) error {
 
 		if d.IsDir() {
 			return os.MkdirAll(target, 0755)
+		}
+		if d.Type()&fs.ModeSymlink != 0 {
+			if info, err := os.Stat(path); err == nil && info.IsDir() {
+				return copyDirVisited(path, target, visiting)
+			}
 		}
 
 		return copyFileIfExists(path, target)
