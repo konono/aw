@@ -602,6 +602,23 @@ profiles:
 
 `env_file` は `environment: container` の場合のみ有効で、指定したファイルが存在しない場合はエラーになります。詳細は [docs/configuration.md](docs/configuration.md#env_file任意) を参照してください。
 
+### claude-recall から aw のコンテナでセッションを再開する
+
+[claude-recall](https://github.com/babarot/claude-recall) は、選んだセッションのフォルダで `claude -r <id>` を実行して再開します。`aw recall-shim install` で `claude` の代わりになる shim を置き、recall の PATH の先頭にだけそのディレクトリを入れると、recall から再開したセッションが aw のコンテナで起動します:
+
+```bash
+aw recall-shim install
+# 表示される alias を ~/.zshrc などに追加
+alias recall='PATH="$HOME/.local/share/aw/recall-shim":"$PATH" recall'
+```
+
+- shim が aw に回すのは `claude -r <id>` / `claude --resume <id>` だけです。それ以外（recall の `c` など）は本物の `claude` を実行します
+- 再開は、そのフォルダの default プロファイルで `aw run -- claude -r <id>` として起動します。`AW_RECALL_PROFILE=<名前>` でプロファイルを指定できます
+- `AW_RECALL_MODE=auto` にすると、フォルダかその親に `.aw.yml` などの aw の設定があるときだけコンテナで再開します。`AW_RECALL_MODE=host` で無効化できます
+- shim は aw の実行ファイルのパスを埋め込みます。aw の場所が変わったら `aw recall-shim install` を再実行してください。削除は `aw recall-shim uninstall` です
+
+recall が Enter で再開できるのは、transcript がホストの `~/.claude/projects` にあるセッションだけです。aw はデフォルトで現在のプロジェクトの transcript をホストと共有するので（`share_claude_projects`）、コンテナで作ったセッションもそのまま再開できます。
+
 ### Vertex AI で Claude を使う
 
 ```yaml
