@@ -112,6 +112,10 @@ func mergeBoolPtrFields(merged *Profile, override Profile) {
 		v := *override.MountZellij
 		merged.MountZellij = &v
 	}
+	if override.ShareClaudeProjects != nil {
+		v := *override.ShareClaudeProjects
+		merged.ShareClaudeProjects = &v
+	}
 }
 
 func mergeCollectionFields(merged *Profile, base, override Profile) {
@@ -268,6 +272,10 @@ func relativeBoolPtrFields(relative *Profile, defaults, effective Profile) {
 	if !equalBoolPtr(effective.MountZellij, defaults.MountZellij) && effective.MountZellij != nil {
 		v := *effective.MountZellij
 		relative.MountZellij = &v
+	}
+	if !equalBoolPtr(effective.ShareClaudeProjects, defaults.ShareClaudeProjects) && effective.ShareClaudeProjects != nil {
+		v := *effective.ShareClaudeProjects
+		relative.ShareClaudeProjects = &v
 	}
 }
 

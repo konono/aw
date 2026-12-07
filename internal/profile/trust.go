@@ -88,6 +88,11 @@ func profileSensitiveFields(profileName string, p Profile) []string {
 	if p.EffectiveMountZellij() {
 		found = append(found, fmt.Sprintf("%smount_zellij = true", prefix))
 	}
+	// Sharing is the default; a project file only matters when it turns
+	// sharing back on over a user who disabled it.
+	if p.ShareClaudeProjects != nil && *p.ShareClaudeProjects {
+		found = append(found, fmt.Sprintf("%sshare_claude_projects = true", prefix))
+	}
 
 	return found
 }
@@ -275,6 +280,10 @@ func stripProfileSensitive(p Profile) Profile {
 	p.Env = nil
 	p.EnvFile = nil
 	p.MountZellij = nil
+	// Turning sharing off is always allowed; only turning it on is dropped.
+	if p.ShareClaudeProjects != nil && *p.ShareClaudeProjects {
+		p.ShareClaudeProjects = nil
+	}
 	return p
 }
 
