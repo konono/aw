@@ -81,20 +81,23 @@ type Profile struct {
 	// PackageManager is kept only so that configs written before the devbox
 	// package manager was removed fail loudly instead of silently building a
 	// different image. Only "" and "apt" are accepted.
-	PackageManager     string               `yaml:"package_manager,omitempty"`
-	GhToken            *bool                `yaml:"gh_token,omitempty"`
-	MountGH            *bool                `yaml:"mount_gh,omitempty"`
-	MountSSH           *bool                `yaml:"mount_ssh,omitempty"`
-	SSHAgentForwarding *bool                `yaml:"ssh_agent_forwarding,omitempty"`
-	MountContainerSock *bool                `yaml:"mount_container_sock,omitempty"`
-	MountZellij        *bool                `yaml:"mount_zellij,omitempty"`
-	Mounts             []CustomMount        `yaml:"mounts,omitempty"`
-	Packages           []string             `yaml:"packages,omitempty"`
-	BuildEnv           map[string]string    `yaml:"build_env,omitempty"`
-	CACert             string               `yaml:"ca_cert,omitempty"`
-	Build              *BuildConfig         `yaml:"build,omitempty"`
-	Reaper             *ReaperProfileConfig `yaml:"reaper,omitempty"`
-	Kubernetes         *KubernetesConfig    `yaml:"kubernetes,omitempty"`
+	PackageManager     string `yaml:"package_manager,omitempty"`
+	GhToken            *bool  `yaml:"gh_token,omitempty"`
+	MountGH            *bool  `yaml:"mount_gh,omitempty"`
+	MountSSH           *bool  `yaml:"mount_ssh,omitempty"`
+	SSHAgentForwarding *bool  `yaml:"ssh_agent_forwarding,omitempty"`
+	MountContainerSock *bool  `yaml:"mount_container_sock,omitempty"`
+	MountZellij        *bool  `yaml:"mount_zellij,omitempty"`
+	// ShareClaudeProjects bind-mounts the host's Claude Code transcript
+	// directory for the current project into the container (default true).
+	ShareClaudeProjects *bool                `yaml:"share_claude_projects,omitempty"`
+	Mounts              []CustomMount        `yaml:"mounts,omitempty"`
+	Packages            []string             `yaml:"packages,omitempty"`
+	BuildEnv            map[string]string    `yaml:"build_env,omitempty"`
+	CACert              string               `yaml:"ca_cert,omitempty"`
+	Build               *BuildConfig         `yaml:"build,omitempty"`
+	Reaper              *ReaperProfileConfig `yaml:"reaper,omitempty"`
+	Kubernetes          *KubernetesConfig    `yaml:"kubernetes,omitempty"`
 
 	hadLegacyExport bool `yaml:"-"`
 
@@ -344,6 +347,14 @@ func (p *Profile) EffectiveMountContainerSock() bool {
 // EffectiveMountZellij returns whether the host zellij socket should be mounted.
 func (p *Profile) EffectiveMountZellij() bool {
 	return p != nil && p.MountZellij != nil && *p.MountZellij
+}
+
+// EffectiveShareClaudeProjects returns whether the host's Claude Code
+// transcripts for the current project are shared with the container.
+// Defaults to true; set share_claude_projects: false to keep the container's
+// transcripts separate.
+func (p *Profile) EffectiveShareClaudeProjects() bool {
+	return p == nil || p.ShareClaudeProjects == nil || *p.ShareClaudeProjects
 }
 
 // EffectiveSkipMiseInstall returns whether mise install should be skipped in the entrypoint.

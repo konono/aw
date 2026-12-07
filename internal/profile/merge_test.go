@@ -533,6 +533,27 @@ func TestProfileOverride_BooleanFlags(t *testing.T) {
 			wantEffective: false,
 		},
 		{
+			name:          "ShareClaudeProjects_DefaultsToTrue",
+			base:          Profile{},
+			override:      Profile{},
+			effectiveFunc: func(p Profile) bool { return p.EffectiveShareClaudeProjects() },
+			wantEffective: true,
+		},
+		{
+			name:          "ShareClaudeProjects_DefaultsOverriddenByFalse",
+			base:          Profile{ShareClaudeProjects: boolPtr(true)},
+			override:      Profile{ShareClaudeProjects: boolPtr(false)},
+			effectiveFunc: func(p Profile) bool { return p.EffectiveShareClaudeProjects() },
+			wantEffective: false,
+		},
+		{
+			name:          "ShareClaudeProjects_FalseInheritedWhenUnset",
+			base:          Profile{ShareClaudeProjects: boolPtr(false)},
+			override:      Profile{},
+			effectiveFunc: func(p Profile) bool { return p.EffectiveShareClaudeProjects() },
+			wantEffective: false,
+		},
+		{
 			name:          "MountContainerSock_TrueOverriddenByFalse",
 			base:          Profile{MountContainerSock: boolPtr(true)},
 			override:      Profile{MountContainerSock: boolPtr(false)},

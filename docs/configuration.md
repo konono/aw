@@ -70,6 +70,7 @@
 - `ssh_agent_forwarding` は `mount_gh` と同じ三値動作
 - `mount_container_sock` は `mount_gh` と同じ三値動作
 - `mount_zellij` は `mount_gh` と同じ三値動作
+- `share_claude_projects` は `mount_gh` と同じ三値動作（省略時のデフォルトは `true`）
 - `gh_token` は `mount_gh` と同じ三値動作
 - `mise_install` は `mount_gh` と同じ三値動作（`skip_mise_install` は非推奨、両方指定不可）
 - `auto_deps_install` は `mount_gh` と同じ三値動作
@@ -193,6 +194,7 @@ profiles:
 - `ssh_agent_forwarding`
 - `mount_container_sock`
 - `mount_zellij`
+- `share_claude_projects`
 - `gh_token`
 - `packages`
 - `mounts`
@@ -534,6 +536,27 @@ aw はホスト側で TCP リレー（zellij Unix ソケットへの中継）を
 **ビルド要件:** ホストに Go ツールチェインが必要です（`aw-sockrelay` のクロスコンパイルに使用）。
 
 **⚠ セキュリティ:** コンテナ内のプロセスがホストの zellij セッションを操作できるようになります（ペイン作成・キー送信・レイアウト変更等）。有効化時に Warning ログが出力されます。
+
+### `share_claude_projects`（任意）
+
+Claude Code のセッション履歴（transcript）をホストと共有します。ホストの `~/.claude/projects/<プロジェクト>/`（`CLAUDE_CONFIG_DIR` が設定されていればその下の `projects/`）を、コンテナの `/home/agent/.claude/projects/<プロジェクト>/` に書き込み可能でマウントします。`<プロジェクト>` は Claude Code と同じ規則（作業ディレクトリの英数字以外を `-` に置き換えたもの）で決まります。
+
+これにより、コンテナで作ったセッションをホストの `claude -r` や [claude-recall](https://github.com/babarot/claude-recall) から再開でき、コンテナ内の `/resume` でもホストのセッションを再開できます。
+
+**デフォルト: `true`（有効）**。Claude Code を起動するコンテナプロファイルでのみ使われます。
+
+省略した場合、トップレベルのデフォルトから継承します。
+
+- マウントするのは**現在のプロジェクトのディレクトリだけ**です。コンテナの `projects/` には空のディレクトリ（`~/.agent-workspace/claude-projects-shadow/<プロジェクト>/`）を重ねてマウントし、その上に現在のプロジェクトを重ねます。このため、ホストの他プロジェクトの transcript も、以前のバージョンが `~/.agent-workspace/claude/projects/` に残した他プロジェクトの transcript も、コンテナからは見えません
+- コンテナ内で別のフォルダから Claude Code を起動した場合、その transcript は `~/.agent-workspace/claude-projects-shadow/<プロジェクト>/` に保存されます。ここは現在のプロジェクト専用で、他のプロジェクトのコンテナやホストとは共有しません
+- worktree を使うプロファイルでは、worktree のパスに対応するディレクトリをマウントします
+- 以前のバージョンで `~/.agent-workspace/claude/projects/<プロジェクト>/` に保存された transcript（`<プロジェクト>` はコンテナから見えたパスで決まります。Windows では `/c/...` 形式）は、そのプロジェクトで初めて起動したときにホスト側へコピーされます。同名のファイルは上書きせず、更新日時も保持します。コピー済みの印として元のディレクトリに `.aw-migrated-to-host` を置き、2回目以降はコピーしません（ホストで削除した transcript が復活しないように）。元のファイルは削除しません
+- コンテナ内の Claude Code も、ホストと同じく古い transcript を自動削除します（`cleanupPeriodDays`、既定 30 日）
+- プロジェクトのパスが長すぎて（ディレクトリ名が 200 文字超）Claude Code が別の命名規則を使う場合は共有せず、警告を出して従来どおりステージングディレクトリに保存します
+
+`false` にすると共有せず、transcript は従来どおり `~/.agent-workspace/claude/projects/` に保存されます。
+
+**⚠ セキュリティ:** コンテナ内のプロセスが、現在のプロジェクトのセッション履歴を読み書きできます。ホストで再開するセッションの内容がコンテナから改変される可能性があるため、信頼できないコードを扱うプロファイルでは `false` を検討してください。プロジェクト設定（`.aw.yml` 等）で `share_claude_projects: true` を指定した場合は、信頼確認の対象になります。
 
 ### `mounts`（任意）
 

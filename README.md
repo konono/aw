@@ -180,14 +180,19 @@ mount_container_sock: true    # docker-compose up/down
 ├── hooks/         ──(コピー)──────→      ├── hooks/
 ├── commands/      ──(コピー)──────→      ├── commands/
 └── plugins/       ──(コピー)──────→      └── plugins/
-                                          ├── projects/  ← 同期対象外（前回のまま残る）
                                           ├── .claude.json
                                           └── ...
                                           │
                                   コンテナに /home/agent/.claude/ としてマウント
+
+ホスト ~/.claude/projects/<プロジェクト>/  ──(rw でマウント)──→  /home/agent/.claude/projects/<プロジェクト>/
 ```
 
-ポイントは、**同期対象として指定されたファイルだけが毎回上書きされ、それ以外はそのまま残る**ことです。Claude Code がセッション履歴を `/home/agent/.claude/projects/` に書き込むと、実体はホスト上の `~/.agent-workspace/claude/projects/` に保存されます。次回起動時にこのディレクトリは同期対象外なので上書きされず、そのまま残ります。これにより、コンテナを破棄しても `/resume` で過去のセッションを再開できます。
+ポイントは、**同期対象として指定されたファイルだけが毎回上書きされ、それ以外はそのまま残る**ことです。認証状態などはステージングディレクトリに残るので、コンテナを破棄しても維持されます。
+
+**セッション履歴（transcript）はホストと共有します**（`share_claude_projects`、デフォルト有効）。現在のプロジェクトの `~/.claude/projects/<プロジェクト>/` だけを書き込み可能でマウントするので、コンテナで作ったセッションもホストのセッションと同じ場所に保存されます。ホストの `claude -r` や [claude-recall](https://github.com/babarot/claude-recall) からも見え、コンテナ内の `/resume` でもホストで作ったセッションを再開できます。他のプロジェクトの transcript は、ホストのものも以前のバージョンが `~/.agent-workspace/claude/projects/` に残したものも、コンテナから見えません。
+
+以前のバージョンで `~/.agent-workspace/claude/projects/` に保存されたセッションは、そのプロジェクトで初めて起動したときにホスト側へコピーされます（同名のファイルは上書きしません。元のファイルも残ります）。共有したくない場合は `share_claude_projects: false` を設定すると、従来どおり `~/.agent-workspace/claude/projects/` に保存されます。
 
 > **Note:** 設定の同期はホスト → ステージングの一方向です。コンテナ内でエージェントが `settings.json` を変更しても、次回起動時にホストの内容で上書きされます。
 
@@ -207,7 +212,7 @@ mount_container_sock: true    # docker-compose up/down
 |--------|--------|--------|
 | プロジェクトのコード変更 | ✓ | ホスト上（bind mount） |
 | 認証トークン | ✓ | `~/.agent-workspace/<tool>/` |
-| セッション履歴（`/resume`） | ✓ | `~/.agent-workspace/<tool>/` |
+| セッション履歴（`/resume`） | ✓ | Claude Code: ホストの `~/.claude/projects/<プロジェクト>/`（`share_claude_projects: false` なら `~/.agent-workspace/claude/`）、その他: `~/.agent-workspace/<tool>/` |
 | ツール設定・プラグイン | ✓ | `~/.agent-workspace/<tool>/` |
 | git worktree | ✓ | ホスト上（手動で削除するまで残る） |
 | mise でインストールしたツール | ✗ | コンテナ破棄時に消失（`aw build` で焼き込み可） |

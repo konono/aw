@@ -87,6 +87,16 @@ func TestProjectConfig_SensitiveFieldsRequireTrust(t *testing.T) {
 			expectPrompt: true,
 		},
 		{
+			name:         "share_claude_projects: true triggers prompt",
+			cfg:          &Config{Profiles: map[string]Profile{"test": func() Profile { v := true; return Profile{ShareClaudeProjects: &v} }()}},
+			expectPrompt: true,
+		},
+		{
+			name:         "share_claude_projects: false does not trigger prompt",
+			cfg:          &Config{Profiles: map[string]Profile{"test": func() Profile { v := false; return Profile{ShareClaudeProjects: &v} }()}},
+			expectPrompt: false,
+		},
+		{
 			name:         "mount_zellij triggers prompt",
 			cfg:          &Config{Profiles: map[string]Profile{"test": func() Profile { v := true; return Profile{MountZellij: &v} }()}},
 			expectPrompt: true,
@@ -446,5 +456,16 @@ func TestReadTrustAnswer(t *testing.T) {
 				t.Errorf("re-prompts = %d, want %d (output: %q)", n, tt.wantReprompts, out.String())
 			}
 		})
+	}
+}
+
+func TestStripProfileSensitive_ShareClaudeProjects(t *testing.T) {
+	on, off := true, false
+	if got := stripProfileSensitive(Profile{ShareClaudeProjects: &on}); got.ShareClaudeProjects != nil {
+		t.Errorf("an untrusted share_claude_projects: true should be dropped, got %v", *got.ShareClaudeProjects)
+	}
+	got := stripProfileSensitive(Profile{ShareClaudeProjects: &off})
+	if got.ShareClaudeProjects == nil || *got.ShareClaudeProjects {
+		t.Error("share_claude_projects: false narrows access and should be kept")
 	}
 }
