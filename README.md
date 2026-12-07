@@ -190,7 +190,7 @@ mount_container_sock: true    # docker-compose up/down
 
 ポイントは、**同期対象として指定されたファイルだけが毎回上書きされ、それ以外はそのまま残る**ことです。認証状態などはステージングディレクトリに残るので、コンテナを破棄しても維持されます。
 
-**セッション履歴（transcript）はホストと共有します**（`share_claude_projects`、デフォルト有効）。現在のプロジェクトの `~/.claude/projects/<プロジェクト>/` だけを書き込み可能でマウントするので、コンテナで作ったセッションもホストのセッションと同じ場所に保存されます。ホストの `claude -r` や [claude-recall](https://github.com/babarot/claude-recall) からも見え、コンテナ内の `/resume` でもホストで作ったセッションを再開できます。他のプロジェクトの transcript はコンテナから見えません。
+**セッション履歴（transcript）はホストと共有します**（`share_claude_projects`、デフォルト有効）。現在のプロジェクトの `~/.claude/projects/<プロジェクト>/` だけを書き込み可能でマウントするので、コンテナで作ったセッションもホストのセッションと同じ場所に保存されます。ホストの `claude -r` や [claude-recall](https://github.com/babarot/claude-recall) からも見え、コンテナ内の `/resume` でもホストで作ったセッションを再開できます。他のプロジェクトの transcript は、ホストのものも以前のバージョンが `~/.agent-workspace/claude/projects/` に残したものも、コンテナから見えません。
 
 以前のバージョンで `~/.agent-workspace/claude/projects/` に保存されたセッションは、そのプロジェクトで初めて起動したときにホスト側へコピーされます（同名のファイルは上書きしません。元のファイルも残ります）。共有したくない場合は `share_claude_projects: false` を設定すると、従来どおり `~/.agent-workspace/claude/projects/` に保存されます。
 

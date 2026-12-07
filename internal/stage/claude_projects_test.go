@@ -1,12 +1,16 @@
 package stage
 
 import (
+	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/konono/aw/v4/internal/docker"
 	"github.com/konono/aw/v4/internal/pipeline"
 	"github.com/konono/aw/v4/internal/platform"
 	"github.com/konono/aw/v4/internal/profile"
@@ -100,33 +104,98 @@ func TestClaudeProjectsMount_MountsOnlyTheCurrentProject(t *testing.T) {
 	f := newProjectsFixture(t, profile.Profile{})
 	name := f.projectName(t)
 
-	m, err := claudeProjectsMount(f.ec, "claude", f.stageDir, "/home/agent/.claude")
+	ms, err := claudeProjectsMounts(f.ec, "claude", f.stageDir, "/home/agent/.claude")
 	if err != nil {
-		t.Fatalf("claudeProjectsMount() error: %v", err)
+		t.Fatalf("claudeProjectsMounts() error: %v", err)
 	}
-	if m == nil {
-		t.Fatal("expected a mount")
-		return
+	if len(ms) != 2 {
+		t.Fatalf("got %d mounts, want 2 (shadow + project): %+v", len(ms), ms)
 	}
-	wantSource := filepath.Join(f.home, ".claude", "projects", name)
-	if m.Source != wantSource {
-		t.Errorf("Source = %q, want %q", m.Source, wantSource)
-	}
+	shadow, project := ms[0], ms[1]
+
 	// On Windows the container sees the project at a different path
 	// (C:\x -> /c/x), so its directory name differs from the host's.
 	containerName, ok := claudeProjectDirName(platform.ToContainerPath(f.workDir))
 	if !ok {
 		t.Fatal("container path is not reproducible")
 	}
-	if want := "/home/agent/.claude/projects/" + containerName; m.Target != want {
-		t.Errorf("Target = %q, want %q", m.Target, want)
+
+	wantShadow := filepath.Join(filepath.Dir(f.stageDir), claudeProjectsShadowDir)
+	if shadow.Source != wantShadow || shadow.Target != "/home/agent/.claude/projects" {
+		t.Errorf("shadow mount = %+v, want %s -> /home/agent/.claude/projects", shadow, wantShadow)
 	}
-	if m.ReadOnly {
-		t.Error("the mount must be writable so the container can save transcripts")
+	if strings.HasPrefix(shadow.Source, f.stageDir+string(filepath.Separator)) {
+		t.Errorf("the shadow dir must not live inside the staging dir, which is mounted too: %s", shadow.Source)
+	}
+
+	wantSource := filepath.Join(f.home, ".claude", "projects", name)
+	if project.Source != wantSource {
+		t.Errorf("Source = %q, want %q", project.Source, wantSource)
+	}
+	if want := "/home/agent/.claude/projects/" + containerName; project.Target != want {
+		t.Errorf("Target = %q, want %q", project.Target, want)
+	}
+	if project.ReadOnly || shadow.ReadOnly {
+		t.Error("the mounts must be writable so the container can save transcripts")
 	}
 	if info, err := os.Stat(wantSource); err != nil || !info.IsDir() {
 		t.Errorf("host project dir should be created: %v", err)
 	}
+}
+
+// aw's staging directory is mounted at /home/agent/.claude as a whole. Its
+// projects/ holds the aw-only transcripts of every project; the container must
+// not see the other projects' ones.
+func TestClaudeProjectsMount_HidesOtherProjectsInTheStagingDir(t *testing.T) {
+	f := newProjectsFixture(t, profile.Profile{})
+	writeFile(t, filepath.Join(f.stageDir, "projects", "-other-project", "x.jsonl"), "other", time.Time{})
+
+	ms, err := claudeProjectsMounts(f.ec, "claude", f.stageDir, "/home/agent/.claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	visible := containerView(t, append([]docker.Mount{{Source: f.stageDir, Target: "/home/agent/.claude"}}, ms...))
+	if src, ok := visible["/home/agent/.claude/projects/-other-project/x.jsonl"]; ok {
+		t.Errorf("another project's transcript is visible in the container (from %s)", src)
+	}
+	containerName, _ := claudeProjectDirName(platform.ToContainerPath(f.workDir))
+	if _, ok := visible["/home/agent/.claude/projects/"+containerName]; !ok {
+		t.Errorf("the current project should be visible, got %v", visible)
+	}
+}
+
+// containerView resolves bind mounts the way a container runtime layers them
+// (a deeper target hides what a shallower one put there) and returns every
+// path visible in the container, mapped to the host path it comes from.
+func containerView(t *testing.T, mounts []docker.Mount) map[string]string {
+	t.Helper()
+	sorted := append([]docker.Mount(nil), mounts...)
+	sort.SliceStable(sorted, func(i, j int) bool {
+		return strings.Count(sorted[i].Target, "/") < strings.Count(sorted[j].Target, "/")
+	})
+	view := map[string]string{}
+	for _, m := range sorted {
+		for p := range view {
+			if p == m.Target || strings.HasPrefix(p, m.Target+"/") {
+				delete(view, p)
+			}
+		}
+		err := filepath.WalkDir(m.Source, func(p string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			rel, err := filepath.Rel(m.Source, p)
+			if err != nil {
+				return err
+			}
+			view[path.Join(m.Target, filepath.ToSlash(rel))] = p
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	return view
 }
 
 func TestClaudeProjectsMount_HonoursClaudeConfigDir(t *testing.T) {
@@ -134,12 +203,12 @@ func TestClaudeProjectsMount_HonoursClaudeConfigDir(t *testing.T) {
 	cfg := filepath.Join(t.TempDir(), "claude-config")
 	t.Setenv("CLAUDE_CONFIG_DIR", cfg)
 
-	m, err := claudeProjectsMount(f.ec, "claude", f.stageDir, "/home/agent/.claude")
-	if err != nil || m == nil {
-		t.Fatalf("claudeProjectsMount() = %v, %v", m, err)
+	ms, err := claudeProjectsMounts(f.ec, "claude", f.stageDir, "/home/agent/.claude")
+	if err != nil || len(ms) != 2 {
+		t.Fatalf("claudeProjectsMounts() = %v, %v", ms, err)
 	}
-	if want := filepath.Join(cfg, "projects", f.projectName(t)); m.Source != want {
-		t.Errorf("Source = %q, want %q", m.Source, want)
+	if want := filepath.Join(cfg, "projects", f.projectName(t)); ms[1].Source != want {
+		t.Errorf("Source = %q, want %q", ms[1].Source, want)
 	}
 }
 
@@ -162,9 +231,9 @@ func TestClaudeProjectsMount_Skipped(t *testing.T) {
 			if tt.stage {
 				stage, containerDir = f.stageDir, "/home/agent/.claude"
 			}
-			m, err := claudeProjectsMount(f.ec, tt.tool, stage, containerDir)
-			if err != nil || m != nil {
-				t.Fatalf("claudeProjectsMount() = %v, %v; want nil, nil", m, err)
+			ms, err := claudeProjectsMounts(f.ec, tt.tool, stage, containerDir)
+			if err != nil || ms != nil {
+				t.Fatalf("claudeProjectsMounts() = %v, %v; want nil, nil", ms, err)
 			}
 			if _, err := os.Stat(filepath.Join(f.home, ".claude", "projects")); !os.IsNotExist(err) {
 				t.Errorf("nothing should be created on the host, got err=%v", err)
@@ -188,8 +257,8 @@ func TestClaudeProjectsMount_MigratesWithoutOverwriting(t *testing.T) {
 	// another project in aw's store must not be touched
 	writeFile(t, filepath.Join(f.stageDir, "projects", "-other-project", "x.jsonl"), "other", old)
 
-	if _, err := claudeProjectsMount(f.ec, "claude", f.stageDir, "/home/agent/.claude"); err != nil {
-		t.Fatalf("claudeProjectsMount() error: %v", err)
+	if _, err := claudeProjectsMounts(f.ec, "claude", f.stageDir, "/home/agent/.claude"); err != nil {
+		t.Fatalf("claudeProjectsMounts() error: %v", err)
 	}
 
 	for rel, want := range map[string]string{
@@ -224,13 +293,13 @@ func TestClaudeProjectsMount_MigratesOnlyOnce(t *testing.T) {
 	hostDir := filepath.Join(f.home, ".claude", "projects", name)
 	writeFile(t, filepath.Join(oldDir, "s.jsonl"), "aw", time.Time{})
 
-	if _, err := claudeProjectsMount(f.ec, "claude", f.stageDir, "/home/agent/.claude"); err != nil {
+	if _, err := claudeProjectsMounts(f.ec, "claude", f.stageDir, "/home/agent/.claude"); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Remove(filepath.Join(hostDir, "s.jsonl")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := claudeProjectsMount(f.ec, "claude", f.stageDir, "/home/agent/.claude"); err != nil {
+	if _, err := claudeProjectsMounts(f.ec, "claude", f.stageDir, "/home/agent/.claude"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(hostDir, "s.jsonl")); !os.IsNotExist(err) {
@@ -238,6 +307,35 @@ func TestClaudeProjectsMount_MigratesOnlyOnce(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(hostDir, claudeMigratedMarker)); !os.IsNotExist(err) {
 		t.Errorf("the marker belongs in the old store, not the host dir, got err=%v", err)
+	}
+}
+
+// On Windows the container sees C:\x as /c/x, so Claude Code in the
+// container saved earlier sessions under a different directory name than the
+// host uses. Migration must read from the container-side name.
+func TestClaudeProjectsMount_MigratesFromTheContainerSideName(t *testing.T) {
+	f := newProjectsFixture(t, profile.Profile{})
+	containerPath := "/c/Users/alice/repo"
+	orig := toContainerPath
+	toContainerPath = func(string) string { return containerPath }
+	t.Cleanup(func() { toContainerPath = orig })
+
+	containerName, _ := claudeProjectDirName(containerPath)
+	hostName := f.projectName(t)
+	if containerName == hostName {
+		t.Fatal("test needs host and container names that differ")
+	}
+	writeFile(t, filepath.Join(f.stageDir, "projects", containerName, "old.jsonl"), "from aw", time.Time{})
+
+	ms, err := claudeProjectsMounts(f.ec, "claude", f.stageDir, "/home/agent/.claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := readFile(t, filepath.Join(f.home, ".claude", "projects", hostName, "old.jsonl")); got != "from aw" {
+		t.Errorf("migrated transcript = %q, want %q", got, "from aw")
+	}
+	if want := "/home/agent/.claude/projects/" + containerName; ms[1].Target != want {
+		t.Errorf("Target = %q, want %q", ms[1].Target, want)
 	}
 }
 

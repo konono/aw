@@ -76,13 +76,11 @@ func (s *DockerStage) Run(ctx context.Context, ec *pipeline.ExecutionContext) er
 	extraMounts := s.buildExtraMounts(ec)
 	// Placed ahead of the user's mounts so a mount of their own on the same
 	// path still wins.
-	projectsMount, err := claudeProjectsMount(ec, tool, toolStageDir, toolContainerDir)
+	projectsMounts, err := claudeProjectsMounts(ec, tool, toolStageDir, toolContainerDir)
 	if err != nil {
 		return fmt.Errorf("share_claude_projects: %w", err)
 	}
-	if projectsMount != nil {
-		extraMounts = append([]docker.Mount{*projectsMount}, extraMounts...)
-	}
+	extraMounts = append(projectsMounts, extraMounts...)
 	sshAuthSock, containerSockPath := s.setupContainerFeatures(ec)
 
 	if err := appendContainerContext(toolStageDir, ec); err != nil {

@@ -49,19 +49,39 @@ func claudeProjectDirName(dir string) (name string, ok bool) {
 	return name, true
 }
 
-// claudeProjectsMount shares the host's transcript directory for the current
+// claudeProjectsShadowDir is a sibling of the tool's staging directory that is
+// mounted over toolContainerDir/projects. aw's own staging directory is
+// mounted into the container as a whole, and its projects/ still holds the
+// aw-only transcripts of every project; the shadow hides them so a container
+// only sees the current project.
+const claudeProjectsShadowDir = "claude-projects-shadow"
+
+// toContainerPath maps a host path to the path the container sees. A
+// variable so tests can exercise the Windows mapping on any OS.
+var toContainerPath = platform.ToContainerPath
+
+// claudeProjectsMounts shares the host's transcript directory for the current
 // project with the container, so sessions started in aw sit next to the
-// host's and the host's tools (claude -r, claude-recall) see them. Only this
-// project's directory is mounted, so the container cannot read or change
-// other projects' transcripts.
+// host's and the host's tools (claude -r, claude-recall) see them.
 //
-// Before the first mount, transcripts the container wrote to aw's own store
-// (toolStageDir/projects) for this project are copied over without
-// replacing anything on the host.
+// It returns two mounts, in order:
+//
+//  1. an empty directory over toolContainerDir/projects, hiding the
+//     transcripts other projects left in aw's staging directory
+//  2. the host's directory for this project, on top of it
+//
+// So the container sees neither the host's nor aw's transcripts of other
+// projects. A transcript Claude Code writes for some other folder it was
+// started in inside the container lands in the shadow directory, which is
+// shared by aw containers but never by the host.
+//
+// Before the first mount, transcripts the container wrote to aw's staging
+// directory for this project are copied over without replacing anything on
+// the host.
 //
 // It returns nil when the tool is not Claude Code, sharing is turned off, or
 // the project directory name cannot be reproduced.
-func claudeProjectsMount(ec *pipeline.ExecutionContext, tool, toolStageDir, toolContainerDir string) (*docker.Mount, error) {
+func claudeProjectsMounts(ec *pipeline.ExecutionContext, tool, toolStageDir, toolContainerDir string) ([]docker.Mount, error) {
 	if tool != "claude" || toolStageDir == "" || toolContainerDir == "" || !ec.Profile.EffectiveShareClaudeProjects() {
 		return nil, nil
 	}
@@ -71,7 +91,9 @@ func claudeProjectsMount(ec *pipeline.ExecutionContext, tool, toolStageDir, tool
 		fmt.Fprintf(os.Stderr, "Warning: share_claude_projects: project path is too long to share; this session's transcript stays in aw's store\n")
 		return nil, nil
 	}
-	containerName, ok := claudeProjectDirName(platform.ToContainerPath(ec.WorkDir))
+	// Claude Code in the container names the directory after the path it
+	// sees, which differs from the host path on Windows (C:\x -> /c/x).
+	containerName, ok := claudeProjectDirName(toContainerPath(ec.WorkDir))
 	if !ok {
 		fmt.Fprintf(os.Stderr, "Warning: share_claude_projects: project path is too long to share; this session's transcript stays in aw's store\n")
 		return nil, nil
@@ -82,7 +104,8 @@ func claudeProjectsMount(ec *pipeline.ExecutionContext, tool, toolStageDir, tool
 		return nil, fmt.Errorf("creating %s: %w", hostDir, err)
 	}
 
-	oldDir := filepath.Join(toolStageDir, "projects", hostName)
+	// Earlier aw sessions were saved under the name the container saw.
+	oldDir := filepath.Join(toolStageDir, "projects", containerName)
 	n, err := migrateClaudeProject(oldDir, hostDir)
 	if err != nil {
 		return nil, fmt.Errorf("moving transcripts from %s to %s: %w", oldDir, hostDir, err)
@@ -91,10 +114,17 @@ func claudeProjectsMount(ec *pipeline.ExecutionContext, tool, toolStageDir, tool
 		fmt.Fprintf(os.Stderr, "Copied %d file(s) of earlier aw sessions to %s (nothing was overwritten)\n", n, hostDir)
 	}
 
-	return &docker.Mount{
-		Source:  hostDir,
-		Target:  path.Join(toolContainerDir, "projects", containerName),
-		Options: "z",
+	shadowDir := filepath.Join(filepath.Dir(toolStageDir), claudeProjectsShadowDir)
+	// The mount point for the project is created up front so the runtime
+	// does not have to.
+	if err := os.MkdirAll(filepath.Join(shadowDir, containerName), 0o700); err != nil {
+		return nil, fmt.Errorf("creating %s: %w", shadowDir, err)
+	}
+
+	projectsTarget := path.Join(toolContainerDir, "projects")
+	return []docker.Mount{
+		{Source: shadowDir, Target: projectsTarget, Options: "z"},
+		{Source: hostDir, Target: path.Join(projectsTarget, containerName), Options: "z"},
 	}, nil
 }
 
