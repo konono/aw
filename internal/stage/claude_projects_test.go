@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/konono/aw/v4/internal/pipeline"
+	"github.com/konono/aw/v4/internal/platform"
 	"github.com/konono/aw/v4/internal/profile"
 )
 
@@ -111,7 +112,13 @@ func TestClaudeProjectsMount_MountsOnlyTheCurrentProject(t *testing.T) {
 	if m.Source != wantSource {
 		t.Errorf("Source = %q, want %q", m.Source, wantSource)
 	}
-	if want := "/home/agent/.claude/projects/" + name; m.Target != want {
+	// On Windows the container sees the project at a different path
+	// (C:\x -> /c/x), so its directory name differs from the host's.
+	containerName, ok := claudeProjectDirName(platform.ToContainerPath(f.workDir))
+	if !ok {
+		t.Fatal("container path is not reproducible")
+	}
+	if want := "/home/agent/.claude/projects/" + containerName; m.Target != want {
 		t.Errorf("Target = %q, want %q", m.Target, want)
 	}
 	if m.ReadOnly {
