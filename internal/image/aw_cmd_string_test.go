@@ -1,7 +1,9 @@
 package image
 
 import (
+	"os"
 	"os/exec"
+	"path/filepath"
 	"reflect"
 	"regexp"
 	"strings"
@@ -29,11 +31,24 @@ func runAwCmdString(t *testing.T, args ...string) []string {
 	if _, err := exec.LookPath("bash"); err != nil {
 		t.Skip("bash not available")
 	}
+	// The arguments are written into a script file rather than passed on
+	// the command line: on Windows, bash.exe's command-line parsing mangles
+	// quotes and newlines before aw_cmd_string ever sees them. In the
+	// container (Linux) the arguments arrive as argv unchanged.
+	quoted := make([]string, len(args))
+	for i, a := range args {
+		quoted[i] = "'" + strings.ReplaceAll(a, "'", `'\''`) + "'"
+	}
 	script := awCmdStringFunc(t) + `
+set -- ` + strings.Join(quoted, " ") + `
 cmd=$(aw_cmd_string "$@")
 bash -c "show() { for a in \"\$@\"; do printf '<%s>\n' \"\$a\"; done; }; $cmd"
 `
-	out, err := exec.Command("bash", append([]string{"-c", script, "aw"}, args...)...).CombinedOutput()
+	scriptPath := filepath.Join(t.TempDir(), "run.sh")
+	if err := os.WriteFile(scriptPath, []byte(script), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command("bash", scriptPath).CombinedOutput()
 	if err != nil {
 		t.Fatalf("bash failed: %v\n%s", err, out)
 	}
