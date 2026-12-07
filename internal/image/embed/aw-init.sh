@@ -267,8 +267,23 @@ BASH_PROFILE
 # ---------------------------------------------------------------------------
 # aw_exec — final exec wrapper for entrypoint scripts
 # ---------------------------------------------------------------------------
+# aw_cmd_string — the command line handed to `bash -lc`.
+# A single argument is kept as a shell string, so `aw p -- "a && b"` and the
+# legacy `-c "npm run build"` keep working. Several arguments are quoted one
+# by one, so `aw p -- claude -p "two words"` reaches claude as three
+# arguments instead of being re-split on spaces.
+aw_cmd_string() {
+  if [ "$#" -eq 1 ]; then
+    printf '%s' "$1"
+  else
+    printf '%q ' "$@"
+  fi
+}
+
 aw_exec() {
-  aw_log "Launching: $*"
+  local cmd
+  cmd=$(aw_cmd_string "$@")
+  aw_log "Launching: $cmd"
   if [ "${AW_SESSION_LOG}" = "1" ]; then
     if ! command -v pty-logger >/dev/null 2>&1; then
       aw_log "ERROR: AW_SESSION_LOG=1 but pty-logger is not installed."
@@ -282,9 +297,11 @@ aw_exec() {
     : > "$typescript"
     PTY_LOGGER_COLS=$pty_cols PTY_LOGGER_ROWS=$pty_rows pty-logger "$typescript" &
     sleep 0.3
-    exec env HOME="$AW_HOME" BASH_ENV="$AW_ENV_FILE" \
-      script -qf "$typescript" -c "stty cols $pty_cols rows $pty_rows 2>/dev/null; bash -lc \"$*\"" >/dev/null 2>&1
+    # The command travels in AW_EXEC_CMD so script's own shell (possibly sh)
+    # never has to parse bash quoting.
+    exec env HOME="$AW_HOME" BASH_ENV="$AW_ENV_FILE" AW_EXEC_CMD="$cmd" \
+      script -qf "$typescript" -c "stty cols $pty_cols rows $pty_rows 2>/dev/null; bash -lc \"\$AW_EXEC_CMD\"" >/dev/null 2>&1
   fi
   exec env HOME="$AW_HOME" BASH_ENV="$AW_ENV_FILE" \
-    bash -lc "$*"
+    bash -lc "$cmd"
 }
