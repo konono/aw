@@ -1,12 +1,14 @@
 package recallshim
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 // skipOnWindows skips tests that execute the shell shim or rely on Unix
@@ -171,6 +173,62 @@ func TestShim_SkipsItselfThroughSymlinkedPathEntry(t *testing.T) {
 	if !strings.HasPrefix(string(out), "claude\n") {
 		t.Errorf("shim should skip itself and run the real claude, got %q", out)
 	}
+}
+
+// A `claude` symlink to the shim in another PATH directory, ahead of the real
+// claude, must not make the shim run itself forever.
+func TestShim_SkipsSymlinkToItselfInAnotherPathEntry(t *testing.T) {
+	e := setupShim(t)
+	otherDir := t.TempDir()
+	if err := os.Symlink(filepath.Join(e.shimDir, FileName), filepath.Join(otherDir, "claude")); err != nil {
+		t.Fatal(err)
+	}
+	for name, path := range map[string]string{
+		"via the symlink": filepath.Join(otherDir, "claude"),
+		"directly":        filepath.Join(e.shimDir, FileName),
+	} {
+		cmd := exec.Command(path, "--version")
+		cmd.Dir = e.workDir
+		cmd.Env = []string{"PATH=" + otherDir + ":" + e.shimDir + ":" + e.binDir + ":/usr/bin:/bin"}
+		out := runWithTimeout(t, cmd)
+		if !strings.HasPrefix(out, "claude\n--version") {
+			t.Errorf("%s: shim should run the real claude, got %q", name, out)
+		}
+	}
+}
+
+// Two installs of the shim in different directories must not bounce between
+// each other.
+func TestShim_SkipsAnotherInstalledShim(t *testing.T) {
+	e := setupShim(t)
+	second := filepath.Join(t.TempDir(), "second")
+	if _, err := Install(second, e.awPath, "test"); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(filepath.Join(e.shimDir, FileName), "--version")
+	cmd.Dir = e.workDir
+	cmd.Env = []string{"PATH=" + e.shimDir + ":" + second + ":" + e.binDir + ":/usr/bin:/bin"}
+	if out := runWithTimeout(t, cmd); !strings.HasPrefix(out, "claude\n--version") {
+		t.Errorf("shim should skip the other shim and run the real claude, got %q", out)
+	}
+}
+
+// runWithTimeout runs cmd and fails the test if it does not finish, so a shim
+// that loops shows up as a failure instead of a hung test.
+func runWithTimeout(t *testing.T, cmd *exec.Cmd) string {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	c := exec.CommandContext(ctx, cmd.Path, cmd.Args[1:]...)
+	c.Dir, c.Env = cmd.Dir, cmd.Env
+	out, err := c.CombinedOutput()
+	if ctx.Err() != nil {
+		t.Fatalf("shim did not finish (looping?): %s", out)
+	}
+	if err != nil {
+		t.Fatalf("shim failed: %v\n%s", err, out)
+	}
+	return string(out)
 }
 
 func TestRender_RejectsRelativeAwPath(t *testing.T) {
