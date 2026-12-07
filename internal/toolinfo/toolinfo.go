@@ -131,16 +131,16 @@ func ImageTool(tool string) string {
 }
 
 // GhCLIVersion is the pinned version of the GitHub CLI installed in all images.
-const GhCLIVersion = "2.106.0"
+const GhCLIVersion = ""
 
 // MiseVersion is the pinned version of mise installed in all images.
-const MiseVersion = "2026.11.16"
+const MiseVersion = ""
 
 // ZellijVersion is the pinned version of zellij installed when mount_zellij is enabled.
-const ZellijVersion = "0.46.1"
+const ZellijVersion = ""
 
 // PanecomVersion is the pinned version of panecom installed when mount_zellij is enabled.
-const PanecomVersion = "3.0.1"
+const PanecomVersion = ""
 
 // ContainerEnvVarsFor returns tool-specific container environment variables
 // (AW_CONTAINER_CONFIG_DIR, AW_DATA_SYMLINKS). Callers add context-specific
