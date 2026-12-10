@@ -61,7 +61,8 @@ type CLI struct {
 	Manifest          ManifestCmd          `cmd:"" help:"Generate Kubernetes manifests for a profile."`
 	Doctor            DoctorCmd            `cmd:"" help:"Check system environment and configuration."`
 	Reaper            ReaperCmd            `cmd:"" help:"View/recover post-container cleanup reports."`
-	RecallShim        RecallShimCmd        `cmd:"" name:"recall-shim" help:"Make claude-recall resume sessions in an aw container."`
+	Recall            RecallCmd            `cmd:"" passthrough:"" help:"Run claude-recall; resuming a session runs it in an aw container. Arguments go to recall."`
+	RecallShim        RecallShimCmd        `cmd:"" name:"recall-shim" help:"Manage the claude shim behind 'aw recall' by hand."`
 	Update            UpdateCmd            `cmd:"" help:"Update aw to the latest version."`
 	DefaultDockerfile DefaultDockerfileCmd `cmd:"" name:"default-dockerfile" help:"Print the default Dockerfile."`
 	DefaultInitScript DefaultInitScriptCmd `cmd:"" name:"default-init-script" help:"Print aw-init.sh."`

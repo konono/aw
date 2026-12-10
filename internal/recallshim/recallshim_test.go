@@ -299,3 +299,126 @@ func TestShellQuote(t *testing.T) {
 		t.Errorf("shellQuote = %s", got)
 	}
 }
+
+func TestEnsure(t *testing.T) {
+	skipOnWindows(t)
+	root := t.TempDir()
+	awA := fakeBin(t, filepath.Join(root, "a"), "aw")
+	awB := fakeBin(t, filepath.Join(root, "b"), "aw")
+	dir := filepath.Join(root, "shim")
+
+	// missing: written
+	if r, _, err := Ensure(dir, awA, "1"); err != nil || r != Written {
+		t.Fatalf("missing shim: got %v, %v; want Written", r, err)
+	}
+	// up to date: nothing to do
+	if r, _, err := Ensure(dir, awA, "1"); err != nil || r != Unchanged {
+		t.Fatalf("current shim: got %v, %v; want Unchanged", r, err)
+	}
+	// same aw, newer version (aw was upgraded): rewritten
+	if r, _, err := Ensure(dir, awA, "2"); err != nil || r != Written {
+		t.Fatalf("upgrade: got %v, %v; want Written", r, err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, FileName)); !strings.Contains(string(b), "(aw 2)") {
+		t.Error("upgrade should rewrite the shim")
+	}
+	// another aw that still exists: kept, and its path reported
+	r, other, err := Ensure(dir, awB, "9")
+	if err != nil || r != KeptOther || other != awA {
+		t.Fatalf("other aw: got %v, %q, %v; want KeptOther, %q", r, other, err, awA)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, FileName)); !strings.Contains(string(b), "AW='"+awA+"'") {
+		t.Error("a shim for another live aw must not be taken over")
+	}
+	// that aw is gone: taken over
+	if err := os.Remove(awA); err != nil {
+		t.Fatal(err)
+	}
+	if r, _, err := Ensure(dir, awB, "9"); err != nil || r != Written {
+		t.Fatalf("dangling aw: got %v, %v; want Written", r, err)
+	}
+	// a file aw did not create: refused, left alone
+	foreign := filepath.Join(t.TempDir(), "x")
+	if err := os.MkdirAll(foreign, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(foreign, FileName), []byte("#!/bin/sh\necho mine\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := Ensure(foreign, awB, "9"); err == nil {
+		t.Error("Ensure should refuse a file it did not create")
+	}
+}
+
+func TestParseShim(t *testing.T) {
+	skipOnWindows(t)
+	for _, awPath := range []string{"/usr/local/bin/aw", "/a b/it's/aw", "/odd\npath/aw", "/q''q/aw"} {
+		script, err := Render(awPath, "1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, ok := parseShim(script); !ok || got != awPath {
+			t.Errorf("parseShim(Render(%q)) = %q, %v", awPath, got, ok)
+		}
+	}
+	for name, script := range map[string]string{
+		"marker in a comment": "#!/bin/sh\n# " + Marker + "\necho mine\n",
+		"no AW line":          "#!/bin/sh\n" + Marker + " (aw 1).\n" + shimHeaderEdit + "\necho mine\n",
+		"unterminated AW":     "#!/bin/sh\n" + Marker + " (aw 1).\n" + shimHeaderEdit + "\n#\nAW='/x\n",
+		"other shebang":       "#!/bin/bash\n" + Marker + " (aw 1).\n" + shimHeaderEdit + "\n#\nAW='/x'\n",
+	} {
+		if _, ok := parseShim([]byte(script)); ok {
+			t.Errorf("%s: taken for a generated shim", name)
+		}
+	}
+}
+
+// A script that only mentions the marker must not be replaced or removed.
+func TestMarkerMentionIsNotAShim(t *testing.T) {
+	skipOnWindows(t)
+	dir := t.TempDir()
+	path := filepath.Join(dir, FileName)
+	mine := "#!/bin/sh\n# copied from " + Marker + "\nexec /opt/claude \"$@\"\n"
+	if err := os.WriteFile(path, []byte(mine), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := Ensure(dir, "/usr/local/bin/aw", "1"); err == nil {
+		t.Error("Ensure should refuse it")
+	}
+	if _, err := Install(dir, "/usr/local/bin/aw", "1"); err == nil {
+		t.Error("Install should refuse it")
+	}
+	if _, err := Uninstall(dir); err == nil {
+		t.Error("Uninstall should refuse it")
+	}
+	if b, _ := os.ReadFile(path); string(b) != mine {
+		t.Errorf("the file must be left untouched, got:\n%s", b)
+	}
+}
+
+// A live aw whose path contains a newline still owns its shim.
+func TestEnsure_KeepsOtherAwWithNewlineInPath(t *testing.T) {
+	skipOnWindows(t)
+	root := t.TempDir()
+	other := fakeBin(t, filepath.Join(root, "odd\ndir"), "aw")
+	mine := fakeBin(t, filepath.Join(root, "mine"), "aw")
+	dir := filepath.Join(root, "shim")
+	if _, err := Install(dir, other, "1"); err != nil {
+		t.Fatal(err)
+	}
+	r, got, err := Ensure(dir, mine, "2")
+	if err != nil || r != KeptOther || got != other {
+		t.Fatalf("got %v, %q, %v; want KeptOther, %q", r, got, err, other)
+	}
+}
+
+func TestPrependPath(t *testing.T) {
+	sep := string(os.PathListSeparator)
+	got := PrependPath("/shim", strings.Join([]string{"/usr/bin", "/shim", "", "/shim/", "/bin"}, sep))
+	if want := strings.Join([]string{"/shim", "/usr/bin", "/bin"}, sep); got != want {
+		t.Errorf("PrependPath = %q, want %q", got, want)
+	}
+	if got := PrependPath("/shim", ""); got != "/shim" {
+		t.Errorf("empty PATH: got %q", got)
+	}
+}

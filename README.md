@@ -604,7 +604,28 @@ profiles:
 
 ### claude-recall から aw のコンテナでセッションを再開する
 
-[claude-recall](https://github.com/babarot/claude-recall) は、選んだセッションのフォルダで `claude -r <id>` を実行して再開します。`aw recall-shim install` で `claude` の代わりになる shim を置き、recall の PATH の先頭にだけそのディレクトリを入れると、recall から再開したセッションが aw のコンテナで起動します:
+[claude-recall](https://github.com/babarot/claude-recall) を `aw recall` で起動すると、recall で選んだセッションが aw のコンテナで再開されます。recall 側の変更や設定は要りません:
+
+```bash
+aw recall              # recall の TUI を開く
+aw recall --all        # 引数はすべて recall にそのまま渡ります
+```
+
+仕組み: recall は選んだセッションのフォルダで `claude -r <id>` を実行して再開します。`aw recall` は `claude` の代わりになる shim（`~/.local/share/aw/recall-shim/claude`）を用意し、そのディレクトリを PATH の先頭に入れて recall を起動します。shim は `claude -r <id>` を `aw run -- claude -r <id>` に置き換えます。
+
+- shim が aw に回すのは `claude -r <id>` / `claude --resume <id>` だけです。それ以外（recall の `c` など）は本物の `claude` を実行します
+- 再開は、そのフォルダの default プロファイルで起動します。`AW_RECALL_PROFILE=<名前>` でプロファイルを指定できます
+- `AW_RECALL_MODE=auto` にすると、フォルダかその親に `.aw.yml` などの aw の設定があるときだけコンテナで再開します。`AW_RECALL_MODE=host` で無効化できます
+- recall が PATH にない場合は、インストール先を案内して終了します（exit 127）。別の場所にある場合は `AW_RECALL_BIN=<パス>` で指定できます
+- shim は aw を更新すると次の `aw recall` で自動的に作り直されます。別の aw（開発用ビルドや別のインストール）が作った shim は、その aw がまだあれば書き換えずに残し、切り替え方を表示します
+- ホストに `claude` がなくても、コンテナでの再開はできます（recall からホストの claude を起動する操作は使えません）
+
+recall が Enter で再開できるのは、transcript がホストの `~/.claude/projects` にあるセッションだけです。aw はデフォルトで現在のプロジェクトの transcript をホストと共有するので（`share_claude_projects`）、コンテナで作ったセッションもそのまま再開できます。
+
+<details>
+<summary>shim を手動で組み込む（<code>aw recall-shim</code>）</summary>
+
+`aw recall` を使わずに recall を起動したい場合（別のランチャーから起動するなど）は、shim を置いて recall の PATH の先頭にだけそのディレクトリを入れます:
 
 ```bash
 aw recall-shim install
@@ -612,12 +633,9 @@ aw recall-shim install
 alias recall='PATH="$HOME/.local/share/aw/recall-shim":"$PATH" recall'
 ```
 
-- shim が aw に回すのは `claude -r <id>` / `claude --resume <id>` だけです。それ以外（recall の `c` など）は本物の `claude` を実行します
-- 再開は、そのフォルダの default プロファイルで `aw run -- claude -r <id>` として起動します。`AW_RECALL_PROFILE=<名前>` でプロファイルを指定できます
-- `AW_RECALL_MODE=auto` にすると、フォルダかその親に `.aw.yml` などの aw の設定があるときだけコンテナで再開します。`AW_RECALL_MODE=host` で無効化できます
-- shim は aw の実行ファイルのパスを埋め込みます。aw の場所が変わったら `aw recall-shim install` を再実行してください。削除は `aw recall-shim uninstall` です
+この方法では shim は自動更新されません。aw を更新したり場所が変わったりしたら `aw recall-shim install` を再実行してください。削除は `aw recall-shim uninstall` です。
 
-recall が Enter で再開できるのは、transcript がホストの `~/.claude/projects` にあるセッションだけです。aw はデフォルトで現在のプロジェクトの transcript をホストと共有するので（`share_claude_projects`）、コンテナで作ったセッションもそのまま再開できます。
+</details>
 
 ### Vertex AI で Claude を使う
 

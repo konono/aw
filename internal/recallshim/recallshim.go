@@ -93,6 +93,126 @@ func Install(dir, awPath, version string) (string, error) {
 	return path, nil
 }
 
+// EnsureResult says what Ensure did.
+type EnsureResult int
+
+const (
+	// Unchanged: the shim was already up to date.
+	Unchanged EnsureResult = iota
+	// Written: the shim was missing, pointed at an aw that no longer exists,
+	// or was an older shim for the same aw, and was (re)written.
+	Written
+	// KeptOther: the shim runs a different aw that still exists, so it was
+	// left alone. Ensure returns that aw's path.
+	KeptOther
+)
+
+// Ensure brings dir/claude up to date for awPath and version without taking
+// it over from another aw. It writes the shim when it is missing, when the
+// aw it runs no longer exists, or when it runs awPath but is out of date
+// (aw was upgraded). A shim that runs some other aw that still exists (a
+// second install, a development build) is kept, and its aw is returned.
+// Like Install, it refuses to replace a file aw did not generate.
+func Ensure(dir, awPath, version string) (result EnsureResult, shimAw string, err error) {
+	want, err := Render(awPath, version)
+	if err != nil {
+		return Unchanged, "", err
+	}
+	path := filepath.Join(dir, FileName)
+	have, err := os.ReadFile(path)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		// install below
+	case err != nil:
+		return Unchanged, "", err
+	default:
+		info, err := os.Lstat(path)
+		if err != nil {
+			return Unchanged, "", err
+		}
+		current, ours := parseShim(have)
+		if !ours || !info.Mode().IsRegular() {
+			return Unchanged, "", fmt.Errorf("%s exists and was not created by aw; remove it or choose another --dir", path)
+		}
+		if bytes.Equal(have, want) {
+			if info, err := os.Stat(path); err == nil && info.Mode().Perm()&0o111 != 0 {
+				return Unchanged, awPath, nil
+			}
+		} else if current != awPath && isExecutable(current) {
+			return KeptOther, current, nil
+		}
+	}
+	if _, err := Install(dir, awPath, version); err != nil {
+		return Unchanged, "", err
+	}
+	return Written, awPath, nil
+}
+
+// shimHeaderEdit is the third line of every generated shim.
+const shimHeaderEdit = "# Do not edit; run `aw recall-shim install` again to update it."
+
+// parseShim reports whether script is a shim aw generated and returns the aw
+// path it runs. It checks the whole generated header and requires the AW=
+// assignment to parse, so a script that merely mentions Marker is not taken
+// for one.
+func parseShim(script []byte) (awPath string, ok bool) {
+	lines := strings.SplitN(string(script), "\n", 4)
+	if len(lines) < 4 || lines[0] != "#!/bin/sh" ||
+		!strings.HasPrefix(lines[1], Marker+" (aw ") || !strings.HasSuffix(lines[1], ").") ||
+		lines[2] != shimHeaderEdit {
+		return "", false
+	}
+	return awPathOf(script)
+}
+
+// awPathOf reads the aw path from a shim's AW='...' assignment, undoing
+// shellQuote. The value may span lines: a path can contain a newline.
+func awPathOf(script []byte) (string, bool) {
+	const start = "\nAW='"
+	i := strings.Index(string(script), start)
+	if i < 0 {
+		return "", false
+	}
+	rest := string(script[i+len(start):])
+	var b strings.Builder
+	for {
+		j := strings.IndexByte(rest, '\'')
+		if j < 0 {
+			return "", false
+		}
+		b.WriteString(rest[:j])
+		rest = rest[j:]
+		if strings.HasPrefix(rest, `'\''`) {
+			b.WriteByte('\'')
+			rest = rest[len(`'\''`):]
+			continue
+		}
+		// the closing quote must end the line
+		if !strings.HasPrefix(rest, "'\n") {
+			return "", false
+		}
+		return b.String(), true
+	}
+}
+
+func isExecutable(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && !info.IsDir() && info.Mode().Perm()&0o111 != 0
+}
+
+// PrependPath returns pathList (a PATH value) with dir first and any other
+// occurrence of dir removed.
+func PrependPath(dir, pathList string) string {
+	entries := []string{dir}
+	for _, e := range filepath.SplitList(pathList) {
+		if e == "" || filepath.Clean(e) == filepath.Clean(dir) {
+			continue
+		}
+		entries = append(entries, e)
+	}
+	return strings.Join(entries, string(os.PathListSeparator))
+}
+
 // Uninstall removes dir/claude if aw generated it, then dir if it is left
 // empty. removed is false when there was no shim.
 func Uninstall(dir string) (removed bool, err error) {
@@ -127,7 +247,8 @@ func isShim(path string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return bytes.Contains(data, []byte(Marker)), nil
+	_, ok := parseShim(data)
+	return ok, nil
 }
 
 // shellQuote quotes s for POSIX sh.
