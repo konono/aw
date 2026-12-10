@@ -351,6 +351,7 @@ func TestEnsure(t *testing.T) {
 }
 
 func TestParseShim(t *testing.T) {
+	skipOnWindows(t)
 	for _, awPath := range []string{"/usr/local/bin/aw", "/a b/it's/aw", "/odd\npath/aw", "/q''q/aw"} {
 		script, err := Render(awPath, "1")
 		if err != nil {
