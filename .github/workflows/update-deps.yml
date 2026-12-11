@@ -18,6 +18,7 @@ jobs:
       - name: Get current versions
         id: current
         run: |
+          set -euo pipefail
           mise=$(grep -oP 'const MiseVersion = "\K[^"]+' internal/toolinfo/toolinfo.go)
           gh_cli=$(grep -oP 'const GhCLIVersion = "\K[^"]+' internal/toolinfo/toolinfo.go)
           zellij=$(grep -oP 'const ZellijVersion = "\K[^"]+' internal/toolinfo/toolinfo.go)
@@ -29,11 +30,28 @@ jobs:
 
       - name: Get latest versions
         id: latest
+        env:
+          # Authenticated requests: the unauthenticated API limit is shared by
+          # every job on the runner's IP and fails with 403.
+          GH_TOKEN: ${{ github.token }}
         run: |
-          mise=$(curl -fsSL https://api.github.com/repos/jdx/mise/releases/latest | jq -r '.tag_name' | sed 's/^v//')
-          gh_cli=$(curl -fsSL https://api.github.com/repos/cli/cli/releases/latest | jq -r '.tag_name' | sed 's/^v//')
-          zellij=$(curl -fsSL https://api.github.com/repos/zellij-org/zellij/releases/latest | jq -r '.tag_name' | sed 's/^v//')
-          panecom=$(curl -fsSL https://api.github.com/repos/konono/panecom/releases/latest | jq -r '.tag_name' | sed 's/^v//')
+          set -euo pipefail
+          # latest REPO: the latest release's version, without the leading v.
+          # Fails the job instead of writing an empty or odd version.
+          latest() {
+            local tag version
+            tag=$(gh api "repos/$1/releases/latest" --jq '.tag_name')
+            version=${tag#v}
+            if ! [[ "$version" =~ ^[0-9]+(\.[0-9]+)+$ ]]; then
+              echo "::error::$1: unexpected latest release tag '$tag'" >&2
+              return 1
+            fi
+            echo "$version"
+          }
+          mise=$(latest jdx/mise)
+          gh_cli=$(latest cli/cli)
+          zellij=$(latest zellij-org/zellij)
+          panecom=$(latest konono/panecom)
           echo "mise=$mise" >> "$GITHUB_OUTPUT"
           echo "gh_cli=$gh_cli" >> "$GITHUB_OUTPUT"
           echo "zellij=$zellij" >> "$GITHUB_OUTPUT"
