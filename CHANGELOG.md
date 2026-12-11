@@ -6,6 +6,13 @@
 
 * `launch: zellij` and the `zellij:` profile section are no longer supported. Use `launch: shell`, `launch: claude`, or another supported launcher instead. For multi-pane layouts, run [zellij](https://zellij.dev) externally.
 
+## [7.1.0](https://github.com/konono/aw/compare/v7.0.0...v7.1.0) (2026-12-11)
+
+
+### Features
+
+* **recall:** add aw recall to run claude-recall with sessions resuming in aw ([#203](https://github.com/konono/aw/issues/203)) ([21d7969](https://github.com/konono/aw/commit/21d7969763514035dd52f75a456770eadba91420))
+
 ## [7.0.0](https://github.com/konono/aw/compare/v6.2.0...v7.0.0) (2026-12-07)
 
 
