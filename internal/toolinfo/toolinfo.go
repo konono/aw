@@ -131,10 +131,10 @@ func ImageTool(tool string) string {
 }
 
 // GhCLIVersion is the pinned version of the GitHub CLI installed in all images.
-const GhCLIVersion = "2.106.0"
+const GhCLIVersion = "2.106.1"
 
 // MiseVersion is the pinned version of mise installed in all images.
-const MiseVersion = "2026.11.16"
+const MiseVersion = "2026.12.6"
 
 // ZellijVersion is the pinned version of zellij installed when mount_zellij is enabled.
 const ZellijVersion = "0.46.1"
