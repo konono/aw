@@ -293,7 +293,7 @@ aw auth status claude  # 認証状態を確認
 
 ### イメージのビルドとキャッシュ
 
-`aw` は Dockerfile の内容・OS テンプレート・コンテナユーザー名・ツール・mise.toml の内容からハッシュを計算し、イメージ名に使います。これらのいずれかが変わると自動的に再ビルドされ、変わらなければキャッシュ済みイメージが再利用されます。イメージは GID 0 パターンで構築されるため、ホストの UID が異なってもリビルドは不要です。
+`aw` は Dockerfile の内容・OS テンプレート・コンテナユーザー名・ツール・mise.toml / mise.lock の内容からハッシュを計算し、イメージ名に使います。これらのいずれかが変わると自動的に再ビルドされ、変わらなければキャッシュ済みイメージが再利用されます。イメージは GID 0 パターンで構築されるため、ホストの UID が異なってもリビルドは不要です。
 
 通常のイメージにはベース OS とツール（Claude Code 等）だけが含まれ、`mise install` はコンテナ起動のたびに実行されます。プロジェクトで使うランタイムが決まったら、`aw build` で環境をイメージに焼き込むことで起動を高速化できます:
 
@@ -329,9 +329,10 @@ aw build claude
 `mise install` は `--force` なしでは既存バージョンを入れ直さないため、追加分だけの
 短時間で済みます。
 
-指紋の対象は、snapshot が実際にイメージへ取り込む `mise.toml` と `.mise.toml` の
-内容です。これら以外に mise が読み得る入力（`mise.lock`、`.tool-versions`、
-`mise.<env>.toml`、`mise/config.toml`、設定内の `include`）がワークスペースにある
+指紋の対象は、snapshot の `mise install` を決める `mise.toml`、`.mise.toml`、
+`mise.lock` の内容です（`mise.lock` がある場合、snapshot は lock に書かれた
+バージョンをそのまま入れます）。これら以外に mise が読み得る入力（`.tool-versions`、
+`mise.<env>.toml`、`mise/config.toml`、`.mise/locks/`、設定内の `include`）がワークスペースにある
 場合は、指紋だけでは入力全体を説明できないため、`aw` は指紋を使わず毎回
 `mise install` を実行します。
 

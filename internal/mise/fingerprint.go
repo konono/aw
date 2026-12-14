@@ -17,17 +17,21 @@ import (
 	"strings"
 )
 
-// snapshotFiles are the config files the snapshot script copies into the image.
-// The fingerprint covers exactly these, so it must stay in sync with
-// internal/cmd/embed/snapshot.sh.tmpl.
-var snapshotFiles = []string{"mise.toml", ".mise.toml"}
+// snapshotFiles are the workspace files the snapshot's mise install is
+// accounted for by: the config files, plus mise.lock, whose pinned versions
+// the snapshot installs exactly (MISE_LOCKED). The fingerprint covers exactly
+// these, so it must stay in sync with internal/cmd/embed/snapshot.sh.tmpl.
+var snapshotFiles = []string{"mise.toml", ".mise.toml", "mise.lock"}
 
-// extraInputGlobs match mise inputs that the snapshot does not copy and the
-// fingerprint therefore cannot describe. Their presence disqualifies the
-// workspace: aw falls back to running mise install rather than trusting a
-// fingerprint that ignores half of what mise reads.
+// configFiles are the snapshotFiles that can stand on their own; a lockfile
+// without a config installs nothing.
+var configFiles = map[string]bool{"mise.toml": true, ".mise.toml": true}
+
+// extraInputGlobs match mise inputs that the fingerprint does not describe.
+// Their presence disqualifies the workspace: aw falls back to running mise
+// install rather than trusting a fingerprint that ignores half of what mise
+// reads.
 var extraInputGlobs = []string{
-	"mise.lock",
 	".tool-versions",
 	"mise.*.toml",
 	".mise.*.toml",
@@ -37,6 +41,9 @@ var extraInputGlobs = []string{
 	".mise/config.*.toml",
 	".config/mise.toml",
 	".config/mise/config.toml",
+	// Lock v2 sidecars (per-dependency lockfiles for npm, pypi, ...) are read
+	// by mise install alongside mise.lock but are not hashed here.
+	".mise/locks",
 }
 
 // Fingerprint hashes the mise config files a snapshot would bake in from dir.
@@ -45,7 +52,7 @@ var extraInputGlobs = []string{
 // because dir has no mise config at all or because it has inputs outside the
 // snapshot's reach. Callers must run mise install in that case.
 func Fingerprint(dir string) (fp string, ok bool) {
-	var covered []string
+	hasConfig := false
 	h := sha256.New()
 
 	for _, name := range snapshotFiles {
@@ -53,18 +60,23 @@ func Fingerprint(dir string) (fp string, ok bool) {
 		if err != nil {
 			continue
 		}
-		// References to other files resolve relative to mise's own lookup
-		// rules, so a config that includes anything is not self-describing.
-		if hasIncludeDirective(data) {
-			return "", false
+		if configFiles[name] {
+			// References to other files resolve relative to mise's own lookup
+			// rules, so a config that includes anything is not self-describing.
+			if hasIncludeDirective(data) {
+				return "", false
+			}
+			hasConfig = true
 		}
-		covered = append(covered, name)
+		// The name is hashed with the content, and files are visited in a
+		// fixed order, so a workspace without mise.lock keeps the fingerprint
+		// it had before the lockfile was covered.
 		// hash.Hash writes never fail.
 		h.Write(fmt.Appendf(nil, "%s\x00%d\x00", name, len(data)))
 		h.Write(data)
 	}
 
-	if len(covered) == 0 {
+	if !hasConfig {
 		return "", false
 	}
 	if hasExtraInputs(dir) {

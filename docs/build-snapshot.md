@@ -245,17 +245,22 @@ entrypoint: 2 つが一致 → mise install を呼ばない / 不一致 → mise
 
 ### 指紋の対象
 
-snapshot が実際にイメージへ取り込む `mise.toml` と `.mise.toml` の内容だけです。
+snapshot の `mise install` を決める次のファイルの内容です。
+
+- `mise.toml` / `.mise.toml`
+- `mise.lock`（snapshot は lock に書かれたバージョンをそのまま入れるため。後述）
+
+`mise.lock` がないワークスペースの指紋は、lock を対象に加える前と変わりません。
 
 以下がワークスペースにある場合、指紋では入力全体を説明できないため、`aw` は指紋を
 使わず毎回 `mise install` を実行します（`internal/mise` の `Fingerprint` が
 `ok = false` を返します）。
 
-- `mise.lock`
 - `.tool-versions`
 - `mise.<env>.toml` / `.mise.<env>.toml`
 - `mise/config.toml` / `.mise/config.toml`
 - `.config/mise.toml` / `.config/mise/config.toml`
+- `.mise/locks/`（mise.lock と一緒に使われる、npm / pypi などの依存ごとの lock）
 - `mise.toml` 内の `include` 指定
 
 両側の指紋は Go の同一関数（`internal/mise.Fingerprint`）が計算します。シェル側に
@@ -368,20 +373,43 @@ debian:bookworm-slim
 
 全マウントが **read-only** です。build はビルド操作であり、ホスト側のファイルを変更してはいけないためです。
 
-### なぜワークスペースをコピーするか
+### mise install の実行場所と mise.lock
 
-`mise install` はカレントディレクトリに中間生成物を書き込みます:
+snapshot は `mise install` を **`/workspace` で直接**実行します。起動時の
+`mise install` と同じ場所なので、タスクや hook の `{{config_root}}` はワークスペースを
+指し、ワークスペース内のスクリプトをそのまま呼べます。
 
-- mise: `.mise/` ディレクトリ
+`/workspace` は読み取り専用ですが、mise がプロジェクトのディレクトリに書くのは
+`mise.lock` だけです。そこで lock の有無で次のように切り替え、ワークスペースには
+何も書かないようにしています。
 
-`/workspace` は ro マウントなので、これらの書き込みが失敗します。そのため snapshot スクリプトは以下の手順を踏みます:
+| ワークスペース | 設定 | 動作 |
+|---|---|---|
+| `mise.lock` あり | `MISE_LOCKED=1` | lock に書かれたバージョンをそのまま入れる。lock は書き換えない |
+| `mise.lock` なし | `MISE_LOCKFILE=false` | 指定からバージョンを解決する（lock を作らない） |
 
-```bash
-WORK="/tmp/aw-snapshot-work"
-cp -r "$WORKSPACE/." "$WORK/"    # ro マウントから書き込み可能な場所にコピー
-cd "$WORK" && mise install       # こちらで実行
-rm -rf "$WORK"                   # commit 前にクリーンアップ
-```
+`mise.lock` をコミットしておけば、手元の `mise install` と同じバージョンがイメージに
+入ります。`mise.toml` を変えたのに lock を更新していない場合は、別のバージョンを
+黙って入れるのではなく `aw build` が失敗します。手元で `mise install`（または
+`mise lock`）して lock を更新してから、もう一度ビルドしてください。
+
+> 以前は `mise.toml` を `/tmp/aw-snapshot-work` にコピーしてそこで `mise install`
+> していました。読み取り専用のワークスペースに devbox や mise が中間ファイルを書いて
+> 失敗するのを避けるためでしたが、devbox は削除済みで、mise の書き込みも上記の設定で
+> 避けられるため、コピーはやめました。コピー先で実行すると hook の `{{config_root}}`
+> が一時ディレクトリを指し、ワークスペースのスクリプトが見つからない問題がありました
+> （#209）。
+
+### hook（postinstall など）
+
+`mise.toml` の `[hooks]` は snapshot の `mise install` でも実行されます。
+
+- 作業ディレクトリと `{{config_root}}` はワークスペース（`/workspace`）
+- ワークスペースは読み取り専用なので、成果物はワークスペースの外（`$HOME` 配下など）に
+  置く。そこに書いたものはイメージに焼き込まれる
+- hook が失敗しても mise は警告を出すだけで、ビルドは成功扱いになる。ログを確認すること
+- 焼き込んだ後の起動では、指紋が一致すると `mise install` 自体がスキップされるため、
+  hook も実行されない
 
 ### ツールの焼き込み先
 

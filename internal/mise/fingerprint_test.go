@@ -1,6 +1,8 @@
 package mise
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -107,11 +109,60 @@ func TestFingerprint(t *testing.T) {
 		}
 	})
 
+	// The snapshot installs exactly what mise.lock pins, so the lockfile is
+	// part of the fingerprint rather than a reason to give up on it.
+	t.Run("lockfile is covered", func(t *testing.T) {
+		dir := t.TempDir()
+		const toml = "[tools]\njq = \"1\"\n"
+		writeFile(t, dir, "mise.toml", toml)
+		withoutLock, _ := Fingerprint(dir)
+
+		// Adding lockfile coverage must not invalidate images built from a
+		// workspace that has no lockfile.
+		sum := sha256.Sum256(fmt.Appendf(nil, "mise.toml\x00%d\x00%s", len(toml), toml))
+		if want := fmt.Sprintf("sha256:%x", sum); withoutLock != want {
+			t.Errorf("fingerprint without a lockfile = %s, want the unchanged %s", withoutLock, want)
+		}
+
+		writeFile(t, dir, "mise.lock", "[[tools.jq]]\nversion = \"1.7.1\"\n")
+		locked, ok := Fingerprint(dir)
+		if !ok {
+			t.Fatal("ok should be true with mise.toml and mise.lock")
+		}
+		if locked == withoutLock {
+			t.Error("adding mise.lock must change the fingerprint")
+		}
+
+		writeFile(t, dir, "mise.lock", "[[tools.jq]]\nversion = \"1.8.2\"\n")
+		if relocked, _ := Fingerprint(dir); relocked == locked {
+			t.Error("changing mise.lock must change the fingerprint")
+		}
+	})
+
+	// mise install reads lock v2 sidecars too, and the fingerprint does not
+	// hash them, so a change there must not let the launch skip the install.
+	t.Run("lock sidecars disqualify the workspace", func(t *testing.T) {
+		dir := t.TempDir()
+		writeFile(t, dir, "mise.toml", "[tools]\njq = \"1\"\n")
+		writeFile(t, dir, "mise.lock", "[[tools.jq]]\nversion = \"1.7.1\"\n")
+		writeFile(t, dir, ".mise/locks/npm/pkg.json", "{}")
+		if _, ok := Fingerprint(dir); ok {
+			t.Error(".mise/locks is not covered by the fingerprint, so ok must be false")
+		}
+	})
+
+	t.Run("lockfile alone is not a config", func(t *testing.T) {
+		dir := t.TempDir()
+		writeFile(t, dir, "mise.lock", "[[tools.jq]]\nversion = \"1.7.1\"\n")
+		if _, ok := Fingerprint(dir); ok {
+			t.Error("a lockfile without mise.toml installs nothing, so ok must be false")
+		}
+	})
+
 	// Anything the snapshot does not copy cannot be described by the
 	// fingerprint, so these must fall back to running mise install.
 	t.Run("uncovered inputs disqualify the workspace", func(t *testing.T) {
 		for _, name := range []string{
-			"mise.lock",
 			".tool-versions",
 			"mise.ci.toml",
 			".mise.ci.toml",
