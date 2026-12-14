@@ -6,6 +6,14 @@
 
 * `launch: zellij` and the `zellij:` profile section are no longer supported. Use `launch: shell`, `launch: claude`, or another supported launcher instead. For multi-pane layouts, run [zellij](https://zellij.dev) externally.
 
+## [7.1.1](https://github.com/konono/aw/compare/v7.1.0...v7.1.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **build:** run snapshot mise install in the workspace and honor mise.lock ([#212](https://github.com/konono/aw/issues/212)) ([f08b36c](https://github.com/konono/aw/commit/f08b36c203efdb2480e8fad1917f8fa09d98270a))
+* **profile:** only validate and trust-check the profile being launched ([#210](https://github.com/konono/aw/issues/210)) ([0423274](https://github.com/konono/aw/commit/0423274b8eed8f29390d9f7c318bea0eee82b568))
+
 ## [7.1.0](https://github.com/konono/aw/compare/v7.0.0...v7.1.0) (2026-12-11)
 
 
