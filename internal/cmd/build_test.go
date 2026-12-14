@@ -1026,17 +1026,21 @@ func TestApplyBuildResultCarriesTrust(t *testing.T) {
 		return cfgPath
 	}
 
-	trustedAfter := func(t *testing.T, cfgPath string) bool {
+	trustedFor := func(t *testing.T, cfgPath, name string) bool {
 		t.Helper()
 		data, err := os.ReadFile(cfgPath)
 		if err != nil {
 			t.Fatalf("reading config file: %v", err)
 		}
-		ok, err := profile.IsTrustedContent(cfgPath, data)
+		ok, err := profile.IsProfileTrusted(cfgPath, data, name)
 		if err != nil {
-			t.Fatalf("IsTrustedContent() error = %v", err)
+			t.Fatalf("IsProfileTrusted() error = %v", err)
 		}
 		return ok
+	}
+	trustedAfter := func(t *testing.T, cfgPath string) bool {
+		t.Helper()
+		return trustedFor(t, cfgPath, "dev")
 	}
 
 	t.Run("approved config stays trusted", func(t *testing.T) {
@@ -1072,6 +1076,30 @@ func TestApplyBuildResultCarriesTrust(t *testing.T) {
 		}
 		if trustedAfter(t, cfgPath) {
 			t.Error("an unvetted config was trusted without the user approving it")
+		}
+	})
+
+	t.Run("profile approved on its own stays trusted, others stay unapproved", func(t *testing.T) {
+		const twoProfiles = sensitiveConfig + "  other:\n    launch: claude\n    env:\n      TOKEN: x\n"
+		cfgPath := setup(t, twoProfiles)
+		// Record a per-profile approval of dev only (what aw run stores when
+		// the user approves dev). The unapproved oldData keeps CarryTrust from
+		// granting a whole-file approval.
+		if err := profile.CarryTrust(cfgPath, []byte(sensitiveConfig), []byte(twoProfiles), "dev"); err != nil {
+			t.Fatalf("CarryTrust() error = %v", err)
+		}
+		if !trustedFor(t, cfgPath, "dev") || trustedFor(t, cfgPath, "other") {
+			t.Fatal("setup: want dev approved and other not")
+		}
+
+		if err := applyBuildResult(cfgPath, "dev", "aw-build:dev-abc123", nil); err != nil {
+			t.Fatalf("applyBuildResult() error = %v", err)
+		}
+		if !trustedFor(t, cfgPath, "dev") {
+			t.Error("dev is no longer trusted after aw wrote the image into it")
+		}
+		if trustedFor(t, cfgPath, "other") {
+			t.Error("building dev approved another profile's settings")
 		}
 	})
 

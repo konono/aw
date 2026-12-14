@@ -812,3 +812,25 @@ profiles:
 		})
 	}
 }
+
+// TestProfileProblems covers #207: problems in other profiles are reported
+// line by line and the selected profile is left out.
+func TestProfileProblems(t *testing.T) {
+	cfg := &Config{Profiles: map[string]Profile{
+		"good":   {Environment: EnvironmentContainer, Launch: LaunchClaude, OS: OSDebian12},
+		"broken": {Environment: EnvironmentContainer, OS: OSDebian12},
+		"build":  {Environment: EnvironmentContainer, Launch: LaunchClaude, OS: OSDebian12},
+	}}
+
+	got := ProfileProblems(cfg, "good")
+	if len(got) != 2 {
+		t.Fatalf("ProfileProblems() = %q, want 2 entries", got)
+	}
+	if !strings.Contains(got[0], `"broken"`) || !strings.Contains(got[1], `"build"`) {
+		t.Errorf("ProfileProblems() = %q, want broken then build", got)
+	}
+
+	if got := ProfileProblems(cfg, "broken"); len(got) != 1 {
+		t.Errorf("selected profile should be skipped, got %q", got)
+	}
+}

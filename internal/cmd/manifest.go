@@ -20,17 +20,19 @@ func (m *ManifestCmd) Run() error {
 		return fmt.Errorf("loading config: %w", err)
 	}
 
-	p, ok := cfg.Profiles[m.ProfileName]
-	if !ok {
+	if _, ok := cfg.Profiles[m.ProfileName]; !ok {
 		return fmt.Errorf("profile %q not found", m.ProfileName)
+	}
+	p, err := profile.ConfirmProjectTrust(cfg, m.ProfileName)
+	if err != nil {
+		return err
 	}
 
 	if p.Environment != profile.EnvironmentContainer {
 		return fmt.Errorf("profile %q uses environment: %s (manifest requires environment: container)", m.ProfileName, p.Environment)
 	}
 
-	// See the same call in BuildCmd.Run: these commands skip the config-wide
-	// validation that aw run performs.
+	// Validate only the profile being rendered (see BuildCmd.Run).
 	if err := profile.Validate(p); err != nil {
 		return fmt.Errorf("profile %q: %w", m.ProfileName, err)
 	}

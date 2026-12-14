@@ -3,10 +3,13 @@ package profile
 import (
 	"bufio"
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 )
 
@@ -18,15 +21,23 @@ func isTrustEnvSet() bool {
 // sensitiveFieldDescriptions maps field names to human-readable risk descriptions
 // displayed in the trust prompt.
 var sensitiveFieldDescriptions = map[string]string{
-	"worktree.on-create": "execute shell commands on your HOST machine",
-	"worktree.on-end":    "execute shell commands on your HOST machine",
-	"mounts":             "expose host directories to the container",
-	"dockerfile":         "use a custom Dockerfile for the container image",
-	"image":              "use a pre-built container image",
-	"env":                "set environment variables inside the container",
-	"env_file":           "load environment variables from host files into the container",
-	"packages":           "install OS packages inside the container",
-	"mount_zellij":       "forward the host zellij session socket into the container",
+	"worktree.on-create":    "execute shell commands on your HOST machine",
+	"worktree.on-end":       "execute shell commands on your HOST machine",
+	"mounts":                "expose host directories to the container",
+	"dockerfile":            "use a custom Dockerfile for the container image",
+	"image":                 "use a pre-built container image",
+	"env":                   "set environment variables inside the container",
+	"env_file":              "load environment variables from host files into the container",
+	"packages":              "install OS packages inside the container",
+	"mount_zellij":          "forward the host zellij session socket into the container",
+	"share_claude_projects": "share this project's Claude Code transcripts from the host with the container",
+}
+
+// sensitiveFieldOrder is the order in which the trust prompt explains the
+// settings it lists.
+var sensitiveFieldOrder = []string{
+	"worktree.on-create", "worktree.on-end", "mounts", "packages", "dockerfile",
+	"image", "env", "env_file", "mount_zellij", "share_claude_projects",
 }
 
 // hasSensitiveFields checks whether a parsed project config contains any
@@ -44,54 +55,78 @@ func hasSensitiveFields(cfg *Config) []string {
 	return found
 }
 
+// sensitiveEntry is one security-sensitive setting found in a project config:
+// key names the setting (a sensitiveFieldDescriptions key) and text is the
+// line shown to the user.
+type sensitiveEntry struct {
+	key  string
+	text string
+}
+
 func profileSensitiveFields(profileName string, p Profile) []string {
-	var found []string
+	entries := profileSensitiveEntries(profileName, p)
+	found := make([]string, 0, len(entries))
+	for _, e := range entries {
+		found = append(found, e.text)
+	}
+	return found
+}
+
+func profileSensitiveEntries(profileName string, p Profile) []sensitiveEntry {
+	var found []sensitiveEntry
 	prefix := ""
 	if profileName != "" {
 		prefix = profileName + ": "
 	}
+	add := func(key, format string, args ...any) {
+		found = append(found, sensitiveEntry{key: key, text: prefix + fmt.Sprintf(format, args...)})
+	}
 
 	if p.Worktree != nil {
 		if p.Worktree.OnCreate != "" {
-			found = append(found, fmt.Sprintf("%sworktree.on-create = %q", prefix, p.Worktree.OnCreate))
+			add("worktree.on-create", "worktree.on-create = %q", p.Worktree.OnCreate)
 		}
 		if p.Worktree.OnEnd != "" {
-			found = append(found, fmt.Sprintf("%sworktree.on-end = %q", prefix, p.Worktree.OnEnd))
+			add("worktree.on-end", "worktree.on-end = %q", p.Worktree.OnEnd)
 		}
 	}
-	if len(p.Mounts) > 0 {
-		for _, m := range p.Mounts {
-			mode := "ro"
-			if !m.IsReadOnly() {
-				mode = "rw"
-			}
-			found = append(found, fmt.Sprintf("%smounts: %s → %s (%s)", prefix, m.Source, m.Target, mode))
+	for _, m := range p.Mounts {
+		mode := "ro"
+		if !m.IsReadOnly() {
+			mode = "rw"
 		}
+		if m.Options != "" {
+			mode += "," + m.Options
+		}
+		add("mounts", "mounts: %s → %s (%s)", m.Source, m.Target, mode)
 	}
 	if p.Dockerfile != "" {
-		found = append(found, fmt.Sprintf("%sdockerfile = %q", prefix, p.Dockerfile))
+		add("dockerfile", "dockerfile = %q", p.Dockerfile)
 	}
 	if p.Image != "" {
-		found = append(found, fmt.Sprintf("%simage = %q", prefix, p.Image))
+		add("image", "image = %q", p.Image)
 	}
-	if len(p.Env) > 0 {
-		for k, v := range p.Env {
-			found = append(found, fmt.Sprintf("%senv: %s=%s", prefix, k, v))
-		}
+	envKeys := make([]string, 0, len(p.Env))
+	for k := range p.Env {
+		envKeys = append(envKeys, k)
+	}
+	sort.Strings(envKeys)
+	for _, k := range envKeys {
+		add("env", "env: %s=%s", k, p.Env[k])
 	}
 	for _, f := range p.EnvFile {
-		found = append(found, fmt.Sprintf("%senv_file = %q", prefix, f))
+		add("env_file", "env_file = %q", f)
 	}
 	if len(p.Packages) > 0 {
-		found = append(found, fmt.Sprintf("%spackages: %s", prefix, strings.Join(p.Packages, ", ")))
+		add("packages", "packages: %s", strings.Join(p.Packages, ", "))
 	}
 	if p.EffectiveMountZellij() {
-		found = append(found, fmt.Sprintf("%smount_zellij = true", prefix))
+		add("mount_zellij", "mount_zellij = true")
 	}
 	// Sharing is the default; a project file only matters when it turns
 	// sharing back on over a user who disabled it.
 	if p.ShareClaudeProjects != nil && *p.ShareClaudeProjects {
-		found = append(found, fmt.Sprintf("%sshare_claude_projects = true", prefix))
+		add("share_claude_projects", "share_claude_projects = true")
 	}
 
 	return found
@@ -157,25 +192,45 @@ func saveTrust(configPath string, data []byte) error {
 }
 
 // IsTrustedContent reports whether data, as the content of the config file at
-// configPath, has already been approved by the user.
+// configPath, has been approved as a whole by the user (the legacy whole-file
+// approval, also recorded by AW_TRUST_PROJECT).
 func IsTrustedContent(configPath string, data []byte) (bool, error) {
 	return isTrusted(configPath, data)
 }
 
-// CanCarryTrust reports whether aw may keep the user's approval alive across
-// its own rewrite of the config file at configPath, whose pre-write content is
-// data.
+// IsProfileTrusted reports whether loading profileName from the config file
+// at configPath, whose content is data, would apply its sensitive settings
+// without asking: the profile's scope has nothing sensitive, the whole file
+// was approved, or the profile's sensitive settings were approved as they are.
+func IsProfileTrusted(configPath string, data []byte, profileName string) (bool, error) {
+	cfg, err := parseQuiet(data)
+	if err != nil {
+		return false, nil
+	}
+	scope := trustScopeFor(cfg, profileName)
+	if len(scope.entries) == 0 {
+		return true, nil
+	}
+	if ok, err := isTrusted(configPath, data); err != nil || ok {
+		return ok, err
+	}
+	return isProfileTrusted(configPath, profileName, scope.hash)
+}
+
+// CanCarryTrust reports whether aw may keep the user's approval of
+// profileName alive across its own rewrite of the config file at configPath,
+// whose pre-write content is data.
 //
-// That holds in two cases: the content was explicitly approved, or it has no
-// sensitive fields at all. The latter matters because a config that never
-// tripped the trust prompt also never got a stored hash, yet nothing in it was
-// withheld from the user — re-prompting after aw appends an image line would
-// be asking them to approve aw's own edit.
+// That holds when the content has no sensitive fields at all, when it was
+// approved as a whole, or when profileName's scope has nothing sensitive or
+// was approved as it is. A config that never tripped the trust prompt also
+// never got a stored hash, yet nothing in it was withheld from the user —
+// re-prompting after aw appends an image line would be asking them to approve
+// aw's own edit.
 //
-// Content that does have sensitive fields and was not approved stays
-// un-carryable: the stored hash covers the whole file, so blessing it here
-// would approve whatever else someone put in it.
-func CanCarryTrust(configPath string, data []byte) (bool, error) {
+// A profile whose sensitive settings were not approved stays un-carryable:
+// blessing it here would approve whatever someone put in it.
+func CanCarryTrust(configPath string, data []byte, profileName string) (bool, error) {
 	cfg, err := parseQuiet(data)
 	if err != nil {
 		// Unparseable content cannot be vouched for.
@@ -184,38 +239,73 @@ func CanCarryTrust(configPath string, data []byte) (bool, error) {
 	if len(hasSensitiveFields(cfg)) == 0 {
 		return true, nil
 	}
-	return isTrusted(configPath, data)
+	return IsProfileTrusted(configPath, data, profileName)
 }
 
-// SaveTrust records data as the approved content of the config file at
-// configPath, so that loading it later does not re-prompt.
+// SaveTrust records data as the approved content of the whole config file at
+// configPath, so that loading it later does not re-prompt for any profile.
 //
-// Only call this for a file aw itself rewrote on the user's explicit command,
-// and only when CanCarryTrust allowed it for the pre-write content (or the
-// file did not exist). The stored hash covers the whole file, so blessing an
-// unvetted file here would also approve any sensitive fields someone else put
-// in it.
+// The stored hash covers the whole file, so blessing an unvetted file here
+// would also approve any sensitive fields someone else put in it. aw's own
+// rewrites go through CarryTrust instead.
 func SaveTrust(configPath string, data []byte) error {
 	return saveTrust(configPath, data)
 }
 
-// promptTrust displays sensitive fields and asks the user for approval.
-// Returns true if the user approves.
-var promptTrust = func(configPath string, fields []string) bool {
-	fmt.Fprintf(os.Stderr, "\nProject config %s contains security-sensitive settings:\n\n", configPath)
-	for _, f := range fields {
-		fmt.Fprintf(os.Stderr, "  - %s\n", f)
+// CarryTrust keeps the approval alive after aw rewrote the config file at
+// configPath from oldData (nil when aw created the file) to newData on behalf
+// of profileName. Only call it when CanCarryTrust allowed it for oldData.
+//
+// The whole-file approval is carried only when oldData already had it or had
+// nothing to approve; otherwise only profileName's approval is renewed, so
+// the rewrite never approves another profile's settings.
+func CarryTrust(configPath string, oldData, newData []byte, profileName string) error {
+	wholeFile := oldData == nil
+	if !wholeFile {
+		if cfg, err := parseQuiet(oldData); err == nil && len(hasSensitiveFields(cfg)) == 0 {
+			wholeFile = true
+		} else if ok, err := isTrusted(configPath, oldData); err != nil {
+			return err
+		} else {
+			wholeFile = ok
+		}
+	}
+	if wholeFile {
+		if err := saveTrust(configPath, newData); err != nil {
+			return err
+		}
+	}
+	cfg, err := parseQuiet(newData)
+	if err != nil {
+		return err
+	}
+	scope := trustScopeFor(cfg, profileName)
+	if len(scope.entries) == 0 {
+		return nil
+	}
+	return saveProfileTrust(configPath, profileName, scope.hash)
+}
+
+// promptTrust displays the sensitive settings profileName would apply from
+// the project config and asks the user for approval. Returns true if the user
+// approves.
+var promptTrust = func(configPath, profileName string, entries []sensitiveEntry) bool {
+	fmt.Fprintf(os.Stderr, "\nProject config %s gives profile %q security-sensitive settings:\n\n", configPath, profileName)
+	present := make(map[string]bool)
+	for _, e := range entries {
+		fmt.Fprintf(os.Stderr, "  - %s\n", e.text)
+		present[e.key] = true
 	}
 	fmt.Fprintf(os.Stderr, "\nWhat these settings can do:\n")
 	seen := make(map[string]bool)
-	for _, key := range []string{"worktree.on-create", "worktree.on-end", "mounts", "packages", "dockerfile", "image", "env", "env_file", "mount_zellij"} {
+	for _, key := range sensitiveFieldOrder {
 		desc := sensitiveFieldDescriptions[key]
-		if !seen[desc] {
+		if present[key] && !seen[desc] {
 			fmt.Fprintf(os.Stderr, "  %s: %s\n", key, desc)
 			seen[desc] = true
 		}
 	}
-	fmt.Fprintf(os.Stderr, "\nDo you trust this project config? [y/N] ")
+	fmt.Fprintf(os.Stderr, "\nDo you trust these settings for profile %q? [y/N] ", profileName)
 
 	return readTrustAnswer(os.Stdin, os.Stderr)
 }
@@ -273,13 +363,27 @@ func stripProfileSensitive(p Profile) Profile {
 		wt.OnEnd = ""
 		p.Worktree = &wt
 	}
-	p.Mounts = nil
-	p.Packages = nil
+	// Only values that grant something are removed. An explicit empty list or
+	// a false switch narrows what the profile inherits (from the global
+	// config, say) and is not a sensitive setting, so it is kept: dropping it
+	// would silently bring the inherited access back.
+	if len(p.Mounts) > 0 {
+		p.Mounts = nil
+	}
+	if len(p.Packages) > 0 {
+		p.Packages = nil
+	}
 	p.Dockerfile = ""
 	p.Image = ""
-	p.Env = nil
-	p.EnvFile = nil
-	p.MountZellij = nil
+	if len(p.Env) > 0 {
+		p.Env = nil
+	}
+	if len(p.EnvFile) > 0 {
+		p.EnvFile = nil
+	}
+	if p.MountZellij != nil && *p.MountZellij {
+		p.MountZellij = nil
+	}
 	// Turning sharing off is always allowed; only turning it on is dropped.
 	if p.ShareClaudeProjects != nil && *p.ShareClaudeProjects {
 		p.ShareClaudeProjects = nil
@@ -287,39 +391,210 @@ func stripProfileSensitive(p Profile) Profile {
 	return p
 }
 
-// CheckProjectTrust verifies that the user trusts a project config file
-// before its sensitive fields take effect. If the config has no sensitive
-// fields, it is returned as-is. If not yet trusted, the user is prompted;
-// if they decline, sensitive fields are stripped.
-// Setting AW_TRUST_PROJECT=1|true|yes auto-approves without prompting.
-func CheckProjectTrust(configPath string, data []byte, cfg *Config) (*Config, error) {
-	fields := hasSensitiveFields(cfg)
-	if len(fields) == 0 {
-		return cfg, nil
+// trustScope is what the project config contributes to one profile's
+// sensitive settings: the project's top-level defaults plus the project's
+// own entry for that profile.
+type trustScope struct {
+	entries []sensitiveEntry
+	hash    string
+}
+
+// sensitiveSubset holds exactly the fields stripProfileSensitive removes, so
+// that approving a profile covers every one of them, including details the
+// prompt abbreviates (mount options).
+type sensitiveSubset struct {
+	OnCreate            string            `json:"on_create,omitempty"`
+	OnEnd               string            `json:"on_end,omitempty"`
+	Mounts              []CustomMount     `json:"mounts,omitempty"`
+	Packages            []string          `json:"packages,omitempty"`
+	Dockerfile          string            `json:"dockerfile,omitempty"`
+	Image               string            `json:"image,omitempty"`
+	Env                 map[string]string `json:"env,omitempty"`
+	EnvFile             []string          `json:"env_file,omitempty"`
+	MountZellij         bool              `json:"mount_zellij,omitempty"`
+	ShareClaudeProjects bool              `json:"share_claude_projects,omitempty"`
+}
+
+func sensitiveSubsetOf(p Profile) sensitiveSubset {
+	s := sensitiveSubset{
+		Mounts:              p.Mounts,
+		Packages:            p.Packages,
+		Dockerfile:          p.Dockerfile,
+		Image:               p.Image,
+		Env:                 p.Env,
+		EnvFile:             p.EnvFile,
+		MountZellij:         p.EffectiveMountZellij(),
+		ShareClaudeProjects: p.ShareClaudeProjects != nil && *p.ShareClaudeProjects,
+	}
+	if p.Worktree != nil {
+		s.OnCreate = p.Worktree.OnCreate
+		s.OnEnd = p.Worktree.OnEnd
+	}
+	return s
+}
+
+// trustScopeFor computes profileName's trust scope from a parsed (not yet
+// merged or path-resolved) project config.
+func trustScopeFor(projectCfg *Config, profileName string) trustScope {
+	defaults := projectCfg.Defaults.AsProfile()
+	own := projectCfg.Profiles[profileName]
+
+	var scope trustScope
+	scope.entries = append(scope.entries, profileSensitiveEntries("(defaults)", defaults)...)
+	scope.entries = append(scope.entries, profileSensitiveEntries(profileName, own)...)
+	if len(scope.entries) == 0 {
+		return scope
+	}
+
+	// encoding/json sorts map keys, so equal settings always hash equally.
+	b, err := json.Marshal(struct {
+		Profile  string          `json:"profile"`
+		Defaults sensitiveSubset `json:"defaults"`
+		Own      sensitiveSubset `json:"own"`
+	}{profileName, sensitiveSubsetOf(defaults), sensitiveSubsetOf(own)})
+	if err != nil {
+		// Cannot happen for these types; an empty hash never matches a stored one.
+		return scope
+	}
+	scope.hash = contentHash(b)
+	return scope
+}
+
+// profileTrustFilePath returns where the approval of one profile's sensitive
+// settings in the config file at configPath is stored.
+func profileTrustFilePath(configPath, profileName string) (string, error) {
+	dir, err := trustDir()
+	if err != nil {
+		return "", err
+	}
+	key := fmt.Sprintf("%x", sha256.Sum256([]byte(configPath+"\x00"+profileName)))
+	return filepath.Join(dir, key+".profile.hash"), nil
+}
+
+func isProfileTrusted(configPath, profileName, hash string) (bool, error) {
+	if hash == "" {
+		return false, nil
+	}
+	fp, err := profileTrustFilePath(configPath, profileName)
+	if err != nil {
+		return false, err
+	}
+	stored, err := os.ReadFile(fp)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return false, nil
+		}
+		return false, err
+	}
+	return strings.TrimSpace(string(stored)) == hash, nil
+}
+
+func saveProfileTrust(configPath, profileName, hash string) error {
+	fp, err := profileTrustFilePath(configPath, profileName)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(fp), 0700); err != nil {
+		return err
+	}
+	return os.WriteFile(fp, []byte(hash+"\n"), 0600)
+}
+
+// pendingTrust records the project config settings that Load withheld until
+// the user approves them for the profile they actually launch.
+type pendingTrust struct {
+	path   string
+	raw    *Config               // project config as written, before env_file resolution
+	scopes map[string]trustScope // profile name → scope; only non-empty scopes
+	full   map[string]Profile    // profiles as they would be with everything applied
+}
+
+// gateProjectConfig decides, without prompting, how much of a parsed project
+// config Load may apply up front.
+//
+// It returns the config to merge and, when something was withheld, the
+// pending record that ConfirmProjectTrust later resolves per profile. Nothing
+// is withheld when the config has no sensitive fields, was approved as a
+// whole, or AW_TRUST_PROJECT approves it (which is recorded as a whole-file
+// approval, as before).
+func gateProjectConfig(configPath string, data []byte, cfg *Config) (*Config, *pendingTrust, error) {
+	if len(hasSensitiveFields(cfg)) == 0 {
+		return cfg, nil, nil
 	}
 
 	trusted, err := isTrusted(configPath, data)
 	if err != nil {
-		return nil, fmt.Errorf("checking trust status: %w", err)
+		return nil, nil, fmt.Errorf("checking trust status: %w", err)
 	}
 	if trusted {
-		return cfg, nil
+		return cfg, nil, nil
 	}
 
 	if isTrustEnvSet() {
 		if err := saveTrust(configPath, data); err != nil {
 			fmt.Fprintf(os.Stderr, "Warning: could not save trust state: %v\n", err)
 		}
-		return cfg, nil
+		return cfg, nil, nil
 	}
 
-	if promptTrust(configPath, fields) {
-		if err := saveTrust(configPath, data); err != nil {
+	// Scopes hash the settings as written (CarryTrust re-parses the file).
+	// env_file resolution replaces slices and map entries rather than
+	// editing them in place, so a copy with its own map stays as written.
+	raw := *cfg
+	raw.Profiles = maps.Clone(cfg.Profiles)
+	pending := &pendingTrust{path: configPath, raw: &raw, scopes: make(map[string]trustScope)}
+	return stripSensitiveFields(cfg), pending, nil
+}
+
+// ConfirmProjectTrust returns the profile name resolves to, asking the user
+// first if the project config gives it security-sensitive settings that have
+// not been approved yet.
+//
+// Load applies only the safe part of an unapproved project config, so that
+// listing profiles or launching a profile the project file leaves alone never
+// prompts. Commands call this once they know which profile they act on: on
+// approval the profile comes back with the project's settings applied and the
+// approval is remembered for those exact settings; on refusal it comes back
+// with them stripped and nothing is remembered. AW_TRUST_PROJECT=1|true|yes
+// approves without asking.
+func ConfirmProjectTrust(cfg *Config, name string) (Profile, error) {
+	safe, ok := cfg.Profiles[name]
+	if !ok {
+		return Profile{}, fmt.Errorf("profile %q not found", name)
+	}
+	pt := cfg.pendingTrust
+	if pt == nil {
+		return safe, nil
+	}
+	scope, gated := pt.scopes[name]
+	full, hasFull := pt.full[name]
+	if !gated || !hasFull {
+		return safe, nil
+	}
+
+	approve := func() Profile {
+		if err := saveProfileTrust(pt.path, name, scope.hash); err != nil {
 			fmt.Fprintf(os.Stderr, "Warning: could not save trust state: %v\n", err)
 		}
-		return cfg, nil
+		cfg.Profiles[name] = full
+		delete(pt.scopes, name)
+		return full
 	}
 
-	fmt.Fprintf(os.Stderr, "Sensitive fields stripped from project config. Only safe settings applied.\n")
-	return stripSensitiveFields(cfg), nil
+	trusted, err := isProfileTrusted(pt.path, name, scope.hash)
+	if err != nil {
+		return Profile{}, fmt.Errorf("checking project config trust: %w", err)
+	}
+	if trusted {
+		cfg.Profiles[name] = full
+		delete(pt.scopes, name)
+		return full, nil
+	}
+	if isTrustEnvSet() || promptTrust(pt.path, name, scope.entries) {
+		return approve(), nil
+	}
+
+	fmt.Fprintf(os.Stderr, "Sensitive settings stripped from profile %q. Only safe settings applied.\n", name)
+	delete(pt.scopes, name)
+	return safe, nil
 }

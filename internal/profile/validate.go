@@ -3,6 +3,7 @@ package profile
 import (
 	"fmt"
 	"regexp"
+	"sort"
 	"strings"
 )
 
@@ -355,4 +356,53 @@ func validateEnvFile(p Profile) error {
 		}
 	}
 	return nil
+}
+
+// ValidateNamed validates p as the profile called name, which adds the check
+// that the name does not shadow an aw subcommand.
+func ValidateNamed(name string, p Profile) error {
+	if reservedProfileNames[name] {
+		return fmt.Errorf("name conflicts with aw subcommand")
+	}
+	return Validate(p)
+}
+
+// ValidateDeclared validates the profile called name as the config files
+// declare it, including settings Load withheld pending trust. Validation only
+// reads them; nothing is applied and nothing is asked. It suits reporting on
+// profiles that are not being launched; the launched profile is validated
+// after ConfirmProjectTrust instead, since declining can make it valid.
+func ValidateDeclared(cfg *Config, name string) error {
+	p, ok := cfg.Profiles[name]
+	if !ok {
+		return fmt.Errorf("profile %q not found", name)
+	}
+	if cfg.pendingTrust != nil {
+		if full, ok := cfg.pendingTrust.full[name]; ok {
+			p = full
+		}
+	}
+	return ValidateNamed(name, p)
+}
+
+// ProfileProblems returns one line per profile other than skip that
+// ValidateConfig would reject, sorted by profile name. aw run uses it to warn
+// about broken profiles without refusing to launch a valid one.
+// Profiles are checked as declared (see ValidateDeclared).
+func ProfileProblems(cfg *Config, skip string) []string {
+	names := make([]string, 0, len(cfg.Profiles))
+	for name := range cfg.Profiles {
+		if name != skip {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+
+	var problems []string
+	for _, name := range names {
+		if err := ValidateDeclared(cfg, name); err != nil {
+			problems = append(problems, fmt.Sprintf("profile %q: %v", name, err))
+		}
+	}
+	return problems
 }
