@@ -59,6 +59,48 @@ node = "22"
 run = "npm ci"
 ```
 
+### 起動前のセットアップ（postinstall hook）
+
+Dockerfile に固める前の試行錯誤の段階で、「claude などを起動する前に毎回セットアップ用のスクリプトを流したい」場合は、mise の [hooks](https://mise.jdx.dev/hooks.html) の `postinstall` を使えます。`aw` 側の設定は不要で、すべて `mise.toml` に収まります。
+
+```toml
+[tools]
+java = "temurin-25"
+uv = "0.13"
+
+[env]
+TOOLS_DIR = "{{config_root}}/tools"
+
+[tasks.setup]
+description = "外部ツールのダウンロード・展開"
+run = "bash {{config_root}}/scripts/setup.sh"
+
+[hooks]
+postinstall = "mise run setup"
+```
+
+コンテナ起動時の `mise install` の後に hook が実行され、そのあとで claude などが起動します。
+
+| 項目 | 動作 |
+|---|---|
+| 実行タイミング | 起動時の `mise install` の直後（起動コマンドより前） |
+| 実行頻度 | インストール対象がない場合も含め、`mise install` のたびに毎回 |
+| 作業ディレクトリ | ワークスペース |
+| 環境 | `[tools]` のツールが PATH にあり、`[env]` も有効。`mise run <task>` も呼べる |
+| 成果物 | ワークスペース内に置けばホスト側に残る |
+
+注意点:
+
+- **hook が失敗しても起動は止まりません。** mise は警告（`mise WARN Postinstall hook ... failed`）を出すだけで `mise install` は成功扱いになり、そのまま claude などが起動します。セットアップの失敗はログで確認してください
+- **毎回実行されます。** スクリプトは「済んでいればスキップする」冪等な作りにしてください。ダウンロード先をワークスペース内（上の例では `tools/`）にすると 2 回目以降は速くなります。生成物は `.gitignore` に入れておくのがおすすめです
+- **`aw build` で焼き込んだ後は起動時に実行されません。** 指紋が一致すると起動時の `mise install` 自体がスキップされるためです（`mise_install: false` の場合も同様）。新しく clone したリポジトリや worktree ではセットアップされないまま起動するので、その場合は `mise run setup` を手動で実行してください
+- **`aw build` の最中にも実行されます。** スナップショットは `mise.toml` だけを一時ディレクトリにコピーして `mise install` するため、hook もそこで実行されます。`{{config_root}}` はその一時ディレクトリを指すので、ワークスペース内のスクリプトは見つからず、一時ディレクトリ内の成果物はイメージに残りません。逆に、`/tmp` などワークスペースの外に書いたものはイメージに残る点に注意してください
+- **ホストで `mise install` したときも実行されます。** hook は `mise.toml` に書かれているためです。ホスト側で実行したくない場合は、スクリプト側で `AW_USER` 環境変数（`aw` のコンテナ内でだけ設定される）の有無を見て分岐してください
+
+hook はあくまで試行錯誤の段階のための手段です。セットアップ内容が固まったら、[カスタム Dockerfile](custom-dockerfile.md) に移してイメージに含めてください。
+
+> 上記の動作は、`aw` に同梱している mise（2026.12.6）で確認したものです。
+
 ### ワークスペース mise.toml
 
 ワークスペースルートに `mise.toml`（または `.mise.toml`）を配置すると、コンテナ起動時にエントリポイントが自動的にツールをインストールします。構成が固まったら `aw build` でイメージに焼き込むと、起動時のインストールをスキップできます。
