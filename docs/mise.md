@@ -94,7 +94,7 @@ postinstall = "mise run setup"
 - **hook が失敗しても起動は止まりません。** mise は警告（`mise WARN Postinstall hook ... failed`）を出すだけで `mise install` は成功扱いになり、そのまま claude などが起動します。セットアップの失敗はログで確認してください
 - **毎回実行されます。** スクリプトは「済んでいればスキップする」冪等な作りにしてください。ダウンロード先をワークスペース内（上の例では `tools/`）にすると 2 回目以降は速くなります。生成物は `.gitignore` に入れておくのがおすすめです
 - **`aw build` で焼き込んだ後は起動時に実行されません。** 指紋が一致すると起動時の `mise install` 自体がスキップされるためです（`mise_install: false` の場合も同様）。新しく clone したリポジトリや worktree ではセットアップされないまま起動するので、その場合は `mise run setup` を手動で実行してください
-- **`aw build` の最中にも実行されます。** スナップショットは `mise.toml` だけを一時ディレクトリにコピーして `mise install` するため、hook もそこで実行されます。`{{config_root}}` はその一時ディレクトリを指すので、ワークスペース内のスクリプトは見つからず、一時ディレクトリ内の成果物はイメージに残りません。逆に、`/tmp` などワークスペースの外に書いたものはイメージに残る点に注意してください
+- **`aw build` の最中にも実行されます。** スナップショットもワークスペース（`/workspace`）で `mise install` するので、`{{config_root}}` はワークスペースを指し、スクリプトはそのまま見つかります。ただしスナップショット中のワークスペースは読み取り専用です。成果物を `$HOME` 配下などワークスペースの外に置けば、イメージに焼き込まれ、以降の起動では hook を実行せずに使えます（[Build & Snapshot](build-snapshot.md#hookpostinstall-など) 参照）
 - **ホストで `mise install` したときも実行されます。** hook は `mise.toml` に書かれているためです。ホスト側で実行したくない場合は、スクリプト側で `AW_USER` 環境変数（`aw` のコンテナ内でだけ設定される）の有無を見て分岐してください
 
 hook はあくまで試行錯誤の段階のための手段です。セットアップ内容が固まったら、[カスタム Dockerfile](custom-dockerfile.md) に移してイメージに含めてください。
@@ -125,3 +125,9 @@ aw build claude
 
 > **ツールを削除した場合**: `mise.toml` からツールを消しても、イメージに焼き込み済みの
 > バイナリは残ります。イメージから取り除くには `aw build` で作り直してください。
+
+`mise.lock` をコミットしておくと、`aw build` は lock に書かれたバージョンをそのまま
+イメージに入れるので、手元の `mise install` と同じ環境になります。`mise.toml` を変えて
+lock を更新していない場合は `aw build` が失敗するので、手元で `mise install` して lock を
+更新してください（[Build & Snapshot](build-snapshot.md#mise-install-の実行場所と-miselock)
+参照）。

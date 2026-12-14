@@ -128,7 +128,7 @@ func TestEntrypointMiseInstallDecision(t *testing.T) {
 
 	t.Run("unknown inputs run the install", func(t *testing.T) {
 		// The CLI leaves AW_MISE_FINGERPRINT unset when it cannot account for
-		// every mise input, e.g. a workspace carrying mise.lock.
+		// every mise input, e.g. a workspace carrying .tool-versions.
 		out := runEntrypoint(t, entrypointRun{
 			miseToml:         miseToml,
 			imageFingerprint: fingerprint,

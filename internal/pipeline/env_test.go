@@ -200,12 +200,12 @@ func TestContainerEnvVars_MiseFingerprint(t *testing.T) {
 		}
 	})
 
-	t.Run("unset when mise reads more than the snapshot bakes in", func(t *testing.T) {
+	t.Run("unset when mise reads more than the snapshot accounts for", func(t *testing.T) {
 		dir := t.TempDir()
 		if err := os.WriteFile(filepath.Join(dir, "mise.toml"), []byte("[tools]\njq = \"latest\"\n"), 0644); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(dir, "mise.lock"), nil, 0644); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, ".tool-versions"), nil, 0644); err != nil {
 			t.Fatal(err)
 		}
 		envVars := ContainerEnvVars(newEC(dir, profile.Profile{}), "claude")

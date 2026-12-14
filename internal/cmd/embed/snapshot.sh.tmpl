@@ -38,19 +38,24 @@ run_as_user() {
   fi
 }
 
-WORK="/tmp/aw-snapshot-work"
-mkdir -p "$WORK"
+# mise install runs in the workspace itself, as it does at launch, so that
+# config_root in tasks and hooks points at the project and its scripts
+# are found. The workspace is mounted read-only; mise writes nothing there
+# except mise.lock, which the install below never rewrites (see MISE_LOCK_ENV).
+MISE_TOML=""
 for f in mise.toml .mise.toml; do
-  [ -f "$WORKSPACE/$f" ] && cp "$WORKSPACE/$f" "$WORK/"
+  if [ -f "$WORKSPACE/$f" ]; then
+    MISE_TOML="$WORKSPACE/$f"
+    break
+  fi
 done
-sudo chown -R "$(id -u):0" "$WORK"
 
 # Whatever the base image recorded describes its inputs, not the ones being
 # baked in now. Drop it up front so only a successful install below can leave a
 # fingerprint behind; anything else makes the entrypoint install at launch.
 rm -f {{.Home}}/.aw_mise_fingerprint
 
-if [ -f "$WORK/mise.toml" ] || [ -f "$WORK/.mise.toml" ]; then
+if [ -n "$MISE_TOML" ]; then
   if [ "${AW_SKIP_MISE_INSTALL:-}" = "1" ]; then
     echo "Skipping mise install (skip_mise_install is enabled)"
   else
@@ -58,10 +63,26 @@ if [ -f "$WORK/mise.toml" ] || [ -f "$WORK/.mise.toml" ]; then
       echo "Installing mise..."
       run_as_user 'export MISE_INSTALL_MUSL=1 && curl -fsSL https://mise.jdx.dev/install.sh | sh'
     fi
-    MISE_CMD="export HOME={{.Home}} && export MISE_DATA_DIR={{.Home}}/.local/share/mise && export MISE_CONFIG_DIR={{.Home}}/.config/mise && export MISE_TRUSTED_CONFIG_PATHS=$WORK && export MISE_YES=1"
+    # With a lockfile, install exactly the versions it pins, so the image
+    # matches what `mise install` gives on the host; MISE_LOCKED also keeps
+    # mise from rewriting the read-only lockfile. Without one there is nothing
+    # to pin, and the lockfile is turned off so mise does not try to write it.
+    if [ -f "$WORKSPACE/mise.lock" ]; then
+      MISE_LOCK_ENV="export MISE_LOCKED=1"
+    else
+      MISE_LOCK_ENV="export MISE_LOCKFILE=false"
+    fi
+    MISE_CMD="export HOME={{.Home}} && export MISE_DATA_DIR={{.Home}}/.local/share/mise && export MISE_CONFIG_DIR={{.Home}}/.config/mise && export MISE_TRUSTED_CONFIG_PATHS=$WORKSPACE && export MISE_YES=1 && $MISE_LOCK_ENV"
     mkdir -p {{.Home}}/.config/mise
     echo "Installing tools from mise.toml..."
-    run_as_user "$MISE_CMD && cd \"$WORK\" && mise install"
+    if ! run_as_user "$MISE_CMD && cd \"$WORKSPACE\" && mise install"; then
+      if [ -f "$WORKSPACE/mise.lock" ]; then
+        echo "Error: mise install failed while installing the versions pinned in mise.lock." >&2
+        echo "  If mise.toml changed since the lockfile was written, update it on the host" >&2
+        echo "  (mise install, or mise lock) and run aw build again." >&2
+      fi
+      exit 1
+    fi
 
     # Fix mise shim naming for podman and docker-compose
     run_as_user "$MISE_CMD && \
@@ -79,13 +100,9 @@ if [ -f "$WORK/mise.toml" ] || [ -f "$WORK/.mise.toml" ]; then
         ln -sf \"\$DC_DIR/docker-cli-plugin-docker-compose\" \"{{.Home}}/.docker/cli-plugins/docker-compose\"" || true
     fi
     run_as_user "$MISE_CMD && mise reshim" 2>/dev/null || true
-    MISE_TOML="$WORK/mise.toml"
-    [ ! -f "$MISE_TOML" ] && MISE_TOML="$WORK/.mise.toml"
-    if [ -f "$MISE_TOML" ]; then
-      echo "Registering tools globally for snapshot..."
-      cp "$MISE_TOML" {{.Home}}/.config/mise/config.toml
-      sudo chown "$(id -u):0" {{.Home}}/.config/mise/config.toml
-    fi
+    echo "Registering tools globally for snapshot..."
+    cp "$MISE_TOML" {{.Home}}/.config/mise/config.toml
+    sudo chown "$(id -u):0" {{.Home}}/.config/mise/config.toml
 
 {{if .MiseFingerprint}}
     # Record which workspace inputs these tools came from. The entrypoint
@@ -153,5 +170,4 @@ BASH_PROFILE
 
 sudo chown "$(id -u):0" "$AW_ENV_FILE" "$BASHRC_FILE" "$BASH_PROFILE_FILE"
 sudo chmod g=u "$AW_ENV_FILE" "$BASHRC_FILE" "$BASH_PROFILE_FILE"
-rm -rf "$WORK"
 echo "Snapshot setup complete."

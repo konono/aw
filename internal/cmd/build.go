@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	_ "embed"
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -257,7 +258,18 @@ func resolvePinnedImage(ctx context.Context, p profile.Profile, client docker.Cl
 	return nil
 }
 
+// workspaceFileNames are the workspace files that make a build necessary.
 var workspaceFileNames = []string{"mise.toml", ".mise.toml", "packages.txt"}
+
+// imageIdentityFiles are the workspace files that shape what a build bakes in,
+// and therefore the image name. mise.lock and mise's lock sidecars change the
+// versions the snapshot installs, but on their own they install nothing, so
+// they are part of the identity without being build inputs.
+var imageIdentityFiles = []string{"mise.toml", ".mise.toml", "packages.txt", "mise.lock"}
+
+// miseLockSidecarDir holds the per-dependency lockfiles mise writes next to
+// mise.lock (lock v2 sidecars for npm, pypi, ...).
+const miseLockSidecarDir = ".mise/locks"
 
 func hasWorkspaceFiles(dir string) bool {
 	for _, name := range workspaceFileNames {
@@ -322,11 +334,26 @@ func computeBuildImageName(profileName, baseImage string, includes []profile.Bui
 	for _, k := range slices.Sorted(maps.Keys(envVars)) {
 		hashInput += "\nenv:" + k + "=" + envVars[k]
 	}
-	for _, name := range workspaceFileNames {
+	// Entries are only added for files that exist, in a fixed order, so a
+	// workspace without the newer identity files keeps its old image name.
+	for _, name := range imageIdentityFiles {
 		if data, err := os.ReadFile(filepath.Join(workDir, name)); err == nil {
 			hashInput += "\nworkspace:" + name + ":" + string(data)
 		}
 	}
+	// WalkDir visits entries in lexical order, so the result is deterministic.
+	_ = filepath.WalkDir(filepath.Join(workDir, miseLockSidecarDir), func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return nil
+		}
+		rel, _ := filepath.Rel(workDir, path)
+		hashInput += "\nworkspace:" + filepath.ToSlash(rel) + ":" + string(data)
+		return nil
+	})
 	hash := sha256.Sum256([]byte(hashInput))
 	safe := tagUnsafe.ReplaceAllString(profileName, "-")
 	return fmt.Sprintf("aw-build:%s-%x", safe, hash[:6])

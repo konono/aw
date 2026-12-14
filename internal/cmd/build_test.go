@@ -2,7 +2,9 @@ package cmd
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -208,6 +210,47 @@ func TestComputeBuildImageName(t *testing.T) {
 			t.Errorf("different workspace mise.toml should produce different names")
 		}
 	})
+
+	// The snapshot installs what mise.lock and its sidecars pin, so changing
+	// only them must not reuse the tag of an image with other versions.
+	t.Run("mise lockfiles are part of the name", func(t *testing.T) {
+		dir := t.TempDir()
+		write := func(name, content string) {
+			t.Helper()
+			path := filepath.Join(dir, name)
+			if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(content), 0644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		write("mise.toml", "[tools]\njq = \"1\"\n")
+		noLock := computeBuildImageName("claude", "base:img", nil, nil, dir)
+
+		// Workspaces without lockfiles keep their old names.
+		const toml = "[tools]\njq = \"1\"\n"
+		sum := sha256.Sum256([]byte("base:img\nclaude\nworkspace:mise.toml:" + toml))
+		if want := fmt.Sprintf("aw-build:claude-%x", sum[:6]); noLock != want {
+			t.Errorf("name without a lockfile = %q, want the unchanged %q", noLock, want)
+		}
+
+		write("mise.lock", "[[tools.jq]]\nversion = \"1.7.1\"\n")
+		lockA := computeBuildImageName("claude", "base:img", nil, nil, dir)
+		write("mise.lock", "[[tools.jq]]\nversion = \"1.8.2\"\n")
+		lockB := computeBuildImageName("claude", "base:img", nil, nil, dir)
+		if noLock == lockA || lockA == lockB {
+			t.Errorf("changing only mise.lock must change the name: %q, %q, %q", noLock, lockA, lockB)
+		}
+
+		write(".mise/locks/npm/a.json", "{\"v\":1}")
+		sideA := computeBuildImageName("claude", "base:img", nil, nil, dir)
+		write(".mise/locks/npm/a.json", "{\"v\":2}")
+		sideB := computeBuildImageName("claude", "base:img", nil, nil, dir)
+		if sideA == lockB || sideA == sideB {
+			t.Errorf("changing only a lock sidecar must change the name: %q, %q, %q", lockB, sideA, sideB)
+		}
+	})
 }
 
 func TestHasWorkspaceFiles(t *testing.T) {
@@ -258,6 +301,20 @@ func TestHasBuildInputs(t *testing.T) {
 		}
 		if !hasBuildInputs(buildInputsEC(dir, profile.Profile{}), nil, nil) {
 			t.Error("should return true with workspace file")
+		}
+	})
+
+	// A lockfile pins versions but installs nothing without a config.
+	t.Run("mise lockfiles alone are not build inputs", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "mise.lock"), []byte("[[tools.jq]]\n"), 0644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Join(dir, ".mise", "locks"), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if hasBuildInputs(buildInputsEC(dir, profile.Profile{}), nil, nil) {
+			t.Error("mise.lock / .mise/locks alone should not make a build necessary")
 		}
 	})
 
@@ -748,6 +805,35 @@ func TestRenderSnapshotScript_MiseFingerprint(t *testing.T) {
 			}
 		}
 	})
+}
+
+// TestRenderSnapshotScript_MiseInstallInWorkspace covers #209: mise install
+// runs in the workspace (so config_root in hooks and tasks points at the
+// project), honors mise.lock without writing to the read-only mount, and no
+// longer goes through a temporary copy.
+func TestRenderSnapshotScript_MiseInstallInWorkspace(t *testing.T) {
+	cenv := containerenv.Default()
+	script, err := renderSnapshotScript(cenv, "")
+	if err != nil {
+		t.Fatalf("renderSnapshotScript() error = %v", err)
+	}
+
+	for _, want := range []string{
+		`cd \"$WORKSPACE\" && mise install`,
+		`export MISE_TRUSTED_CONFIG_PATHS=$WORKSPACE`,
+		`if [ -f "$WORKSPACE/mise.lock" ]; then
+      MISE_LOCK_ENV="export MISE_LOCKED=1"
+    else
+      MISE_LOCK_ENV="export MISE_LOCKFILE=false"`,
+		`cp "$MISE_TOML" ` + cenv.Home + `/.config/mise/config.toml`,
+	} {
+		if !strings.Contains(script, want) {
+			t.Errorf("script is missing %q", want)
+		}
+	}
+	if strings.Contains(script, "aw-snapshot-work") {
+		t.Error("script still installs from a temporary copy of mise.toml")
+	}
 }
 
 func TestApplyBuildResult_NilToggle(t *testing.T) {
