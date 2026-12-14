@@ -52,11 +52,6 @@ func (r *RunCmd) Run(pt *PassthroughCmd) error {
 		return fmt.Errorf("loading config: %w", err)
 	}
 
-	// Validate the whole config
-	if err := profile.ValidateConfig(cfg); err != nil {
-		return err
-	}
-
 	profileName := r.Profile
 
 	// If no profile name given, use default or list profiles
@@ -69,15 +64,28 @@ func (r *RunCmd) Run(pt *PassthroughCmd) error {
 		}
 	}
 
-	p, ok := cfg.Profiles[profileName]
-	if !ok {
+	if _, ok := cfg.Profiles[profileName]; !ok {
 		fmt.Fprintf(os.Stderr, "Error: profile %q not found\n", profileName)
 		printAvailableProfiles(cfg)
 		return ExitError{Code: 1}
 	}
 
-	// Validate the selected profile
-	if err := profile.Validate(p); err != nil {
+	// Only the selected profile has to be valid; a broken profile elsewhere
+	// in the config is reported but does not block the launch.
+	for _, problem := range profile.ProfileProblems(cfg, profileName) {
+		fmt.Fprintf(os.Stderr, "Warning: skipping invalid %s\n", problem)
+	}
+
+	// Ask about the project config's sensitive settings only for the
+	// profile actually being launched.
+	p, err := profile.ConfirmProjectTrust(cfg, profileName)
+	if err != nil {
+		return err
+	}
+
+	// Validate the selected profile as it will run: with the project's
+	// sensitive settings if approved, without them if declined.
+	if err := profile.ValidateNamed(profileName, p); err != nil {
 		return fmt.Errorf("invalid profile %q: %w", profileName, err)
 	}
 	if err := profile.ResolveEnvFile(&p); err != nil {

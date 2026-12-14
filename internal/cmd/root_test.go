@@ -1,6 +1,9 @@
 package cmd
 
 import (
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/konono/aw/v4/internal/pipeline"
@@ -188,5 +191,25 @@ func TestDescribeProfile(t *testing.T) {
 				t.Errorf("profile.Describe() = %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+// TestRunCmd_RejectsReservedSelectedProfile keeps the subcommand-name check
+// for the launched profile now that aw run no longer validates every profile.
+func TestRunCmd_RejectsReservedSelectedProfile(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("APPDATA", home)
+	dir := t.TempDir()
+	content := "default: build\nprofiles:\n  build:\n    environment: container\n    launch: claude\n"
+	if err := os.WriteFile(filepath.Join(dir, ".aw.yml"), []byte(content), 0644); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+
+	err := (&RunCmd{NoRecord: true}).Run(&PassthroughCmd{})
+	if err == nil || !strings.Contains(err.Error(), "conflicts with aw subcommand") {
+		t.Fatalf("Run() error = %v, want a subcommand name conflict", err)
 	}
 }

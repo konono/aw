@@ -40,19 +40,20 @@ func (b *BuildCmd) Run() error {
 		return fmt.Errorf("loading config: %w", err)
 	}
 
-	p, ok := cfg.Profiles[b.ProfileName]
-	if !ok {
+	if _, ok := cfg.Profiles[b.ProfileName]; !ok {
 		return fmt.Errorf("profile %q not found", b.ProfileName)
+	}
+	p, err := profile.ConfirmProjectTrust(cfg, b.ProfileName)
+	if err != nil {
+		return err
 	}
 
 	if p.Environment != profile.EnvironmentContainer {
 		return fmt.Errorf("profile %q uses environment: %s (build requires environment: container)", b.ProfileName, p.Environment)
 	}
 
-	// aw run validates the whole config up front; build and manifest are
-	// entered directly, so validate the one profile they act on. Doing it
-	// per profile rather than config-wide keeps an unrelated broken profile
-	// from blocking a build.
+	// Validate only the profile being built, so an unrelated broken profile
+	// does not block the build.
 	if err := profile.Validate(p); err != nil {
 		return fmt.Errorf("profile %q: %w", b.ProfileName, err)
 	}
@@ -462,8 +463,9 @@ func applyBuildResult(configPath, profileName, imageName string, skipMiseInstall
 	// the file to begin with; a file aw creates from scratch qualifies too,
 	// since every byte of it is aw's own.
 	carryTrust := data == nil
+	oldData := data
 	if data != nil {
-		carryTrust, err = profile.CanCarryTrust(configPath, data)
+		carryTrust, err = profile.CanCarryTrust(configPath, data, profileName)
 		if err != nil {
 			return fmt.Errorf("checking config trust status: %w", err)
 		}
@@ -525,7 +527,7 @@ func applyBuildResult(configPath, profileName, imageName string, skipMiseInstall
 	}
 
 	if carryTrust {
-		if err := profile.SaveTrust(configPath, yamlBuf.Bytes()); err != nil {
+		if err := profile.CarryTrust(configPath, oldData, yamlBuf.Bytes(), profileName); err != nil {
 			fmt.Fprintf(os.Stderr, "Warning: could not carry trust state over to the updated config: %v\n", err)
 		}
 	}

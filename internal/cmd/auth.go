@@ -75,9 +75,12 @@ func loadConfig() (*profile.Config, error) {
 }
 
 func loadExplicitProfile(cfg *profile.Config, profileName string) (profile.Profile, string, error) {
-	p, ok := cfg.Profiles[profileName]
-	if !ok {
+	if _, ok := cfg.Profiles[profileName]; !ok {
 		return profile.Profile{}, "", fmt.Errorf("profile %q not found", profileName)
+	}
+	p, err := profile.ConfirmProjectTrust(cfg, profileName)
+	if err != nil {
+		return profile.Profile{}, "", err
 	}
 
 	if err := profile.Validate(p); err != nil {

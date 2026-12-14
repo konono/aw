@@ -35,7 +35,7 @@ func Load() (*Config, error) {
 // names are needed and stdin may not be a terminal.
 //
 // Security note: the returned Config may contain untrusted sensitive fields
-// (mounts, env, worktree hooks, etc.) because CheckProjectTrust is skipped.
+// (mounts, env, worktree hooks, etc.) because the project trust gate is skipped.
 // Callers must not use these fields to execute commands or modify the host.
 // Current callers (completion predictors) only read map keys (names).
 func LoadQuiet() (*Config, error) {
@@ -55,7 +55,8 @@ func loadInternal(quiet bool) (*Config, error) {
 		dir = cwd
 	}
 
-	var projectCfg *Config
+	var projectCfg, gatedCfg *Config
+	var pending *pendingTrust
 	var projectPath string
 	if dir != "" {
 		var deprecated bool
@@ -74,19 +75,56 @@ func loadInternal(quiet bool) (*Config, error) {
 				if err != nil {
 					return nil, err
 				}
+				gatedCfg = projectCfg
 				if !quiet {
-					projectCfg, err = CheckProjectTrust(projectPath, data, projectCfg)
+					gatedCfg, pending, err = gateProjectConfig(projectPath, data, projectCfg)
 					if err != nil {
 						return nil, fmt.Errorf("checking project config trust: %w", err)
 					}
 				}
 				resolveEnvFilePaths(projectCfg, filepath.Dir(projectPath))
+				if gatedCfg != projectCfg {
+					resolveEnvFilePaths(gatedCfg, filepath.Dir(projectPath))
+				}
 			} else if !os.IsNotExist(err) {
 				return nil, fmt.Errorf("reading config file: %w", err)
 			}
 		}
 	}
 
+	return assembleConfig(globalCfg, projectCfg, gatedCfg, pending, projectPath), nil
+}
+
+// assembleConfig merges the loaded layers. When the project trust gate
+// withheld settings (pending != nil), the result is built from gatedCfg and
+// carries what ConfirmProjectTrust needs to apply projectCfg in full for an
+// approved profile.
+func assembleConfig(globalCfg, projectCfg, gatedCfg *Config, pending *pendingTrust, projectPath string) *Config {
+	applied := mergeLoaded(globalCfg, gatedCfg, projectPath)
+	if pending != nil {
+		// Project defaults reach every profile, including ones the project
+		// file does not mention, so give those a scope too.
+		for name := range applied.Profiles {
+			pending.addScope(name)
+		}
+		pending.full = mergeLoaded(globalCfg, projectCfg, projectPath).Profiles
+		if len(pending.scopes) > 0 {
+			applied.pendingTrust = pending
+		}
+	}
+	return applied
+}
+
+// addScope records profileName's trust scope if the project config gives it
+// anything sensitive.
+func (pt *pendingTrust) addScope(profileName string) {
+	if scope := trustScopeFor(pt.raw, profileName); len(scope.entries) > 0 {
+		pt.scopes[profileName] = scope
+	}
+}
+
+// mergeLoaded layers builtin → global → project and applies defaults.
+func mergeLoaded(globalCfg, projectCfg *Config, projectPath string) *Config {
 	merged := builtinConfig
 	if globalCfg != nil {
 		merged = MergeConfig(merged, *globalCfg)
@@ -103,7 +141,7 @@ func loadInternal(quiet bool) (*Config, error) {
 	}
 
 	applied := ApplyDefaults(merged)
-	return &applied, nil
+	return &applied
 }
 
 // findGlobalConfig searches dir for a global config file (config.yml or config.yaml).

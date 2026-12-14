@@ -20,6 +20,10 @@ type Config struct {
 	Defaults ProfileDefaults    `yaml:",inline"` // top-level defaults shared by all profiles
 	Profiles map[string]Profile `yaml:"profiles"`
 	Source   ConfigSource       `yaml:"-"`
+
+	// pendingTrust is set by Load when it withheld project config settings
+	// that the user has not approved yet; see ConfirmProjectTrust.
+	pendingTrust *pendingTrust
 }
 
 // ContainerRuntime specifies the container CLI to use.

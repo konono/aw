@@ -538,7 +538,10 @@ func mockLoadEnv(t *testing.T, gitRoot string, gitErr bool, globalDir string) {
 		globalConfigDir = origGlobal
 		promptTrust = origPrompt
 	})
-	promptTrust = func(_ string, _ []string) bool { return true }
+	promptTrust = func(_, _ string, _ []sensitiveEntry) bool { return true }
+	// Load no longer prompts; approve the whole project file up front so
+	// tests can read the sensitive fields they wrote.
+	t.Setenv("AW_TRUST_PROJECT", "1")
 
 	if gitErr {
 		gitroot.FindRoot = func() (string, error) { return "", fmt.Errorf("not in a git repository") }
@@ -1198,7 +1201,7 @@ func TestLoadQuiet_SkipsTrustPrompt(t *testing.T) {
 	globalConfigDir = func() (string, error) { return globalDir, nil }
 
 	promptCalled := false
-	promptTrust = func(_ string, _ []string) bool {
+	promptTrust = func(_, _ string, _ []sensitiveEntry) bool {
 		promptCalled = true
 		return false
 	}
@@ -1256,7 +1259,7 @@ func TestLoadQuiet_SuppressesDeprecationWarning(t *testing.T) {
 	})
 	gitroot.FindRoot = func() (string, error) { return "", fmt.Errorf("not in git") }
 	globalConfigDir = func() (string, error) { return globalDir, nil }
-	promptTrust = func(_ string, _ []string) bool { return true }
+	promptTrust = func(_, _ string, _ []sensitiveEntry) bool { return true }
 
 	configPath := filepath.Join(dir, ".agent-workspace.yml")
 	content := `
@@ -1298,5 +1301,240 @@ profiles:
 	_, ok := cfg.Profiles["legacy"]
 	if !ok {
 		t.Error("expected 'legacy' profile from .agent-workspace.yml")
+	}
+}
+
+// TestLoad_DoesNotPromptForTrust covers #208 end to end: Load withholds an
+// unapproved profile's sensitive settings without prompting, and launching a
+// profile the project file leaves alone never prompts either.
+func TestLoad_DoesNotPromptForTrust(t *testing.T) {
+	dir := t.TempDir()
+	mockLoadEnv(t, dir, false, t.TempDir())
+	t.Setenv("AW_TRUST_PROJECT", "")
+	var asked []string
+	promptTrust = func(_, name string, _ []sensitiveEntry) bool {
+		asked = append(asked, name)
+		return true
+	}
+
+	content := `
+profiles:
+  claude:
+    launch: claude
+  ghidra:
+    environment: container
+    mounts:
+      - source: /opt/ghidra
+        target: /ghidra
+`
+	if err := os.WriteFile(filepath.Join(dir, ".aw.yml"), []byte(content), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error: %v", err)
+	}
+	if len(asked) != 0 {
+		t.Fatalf("Load prompted for %v", asked)
+	}
+	if len(cfg.Profiles["ghidra"].Mounts) != 0 {
+		t.Error("Load should withhold the unapproved mount until the profile is confirmed")
+	}
+
+	if _, err := ConfirmProjectTrust(cfg, "claude"); err != nil {
+		t.Fatalf("ConfirmProjectTrust(claude) error: %v", err)
+	}
+	if len(asked) != 0 {
+		t.Fatalf("launching claude prompted for %v", asked)
+	}
+
+	p, err := ConfirmProjectTrust(cfg, "ghidra")
+	if err != nil {
+		t.Fatalf("ConfirmProjectTrust(ghidra) error: %v", err)
+	}
+	if len(asked) != 1 || len(p.Mounts) != 1 {
+		t.Fatalf("ghidra: asked %v, mounts %v", asked, p.Mounts)
+	}
+
+	// The approval sticks for the next run.
+	cfg, err = Load()
+	if err != nil {
+		t.Fatalf("Load() error: %v", err)
+	}
+	p, err = ConfirmProjectTrust(cfg, "ghidra")
+	if err != nil {
+		t.Fatalf("ConfirmProjectTrust(ghidra) error: %v", err)
+	}
+	if len(asked) != 1 || len(p.Mounts) != 1 {
+		t.Fatalf("second run: asked %v, mounts %v", asked, p.Mounts)
+	}
+}
+
+// TestLoad_UntrustedSiblingKeepsNarrowingOverrides verifies that withholding
+// an unrelated profile's unapproved settings does not drop the selected
+// profile's explicit opt-outs (false / empty list), which would bring back
+// access it inherits from the global config.
+func TestLoad_UntrustedSiblingKeepsNarrowingOverrides(t *testing.T) {
+	dir := t.TempDir()
+	globalDir := t.TempDir()
+	mockLoadEnv(t, dir, false, globalDir)
+	t.Setenv("AW_TRUST_PROJECT", "")
+	var asked []string
+	promptTrust = func(_, name string, _ []sensitiveEntry) bool {
+		asked = append(asked, name)
+		return false
+	}
+
+	global := `
+mount_zellij: true
+mounts:
+  - source: /host/data
+    target: /data
+packages: [jq]
+env_file: [global.env]
+`
+	if err := os.WriteFile(filepath.Join(globalDir, "config.yml"), []byte(global), 0644); err != nil {
+		t.Fatal(err)
+	}
+	project := `
+profiles:
+  claude:
+    launch: claude
+    mount_zellij: false
+    mounts: []
+    packages: []
+    env_file: []
+  other:
+    launch: claude
+    env:
+      TOKEN: x
+`
+	if err := os.WriteFile(filepath.Join(dir, ".aw.yml"), []byte(project), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error: %v", err)
+	}
+	p, err := ConfirmProjectTrust(cfg, "claude")
+	if err != nil {
+		t.Fatalf("ConfirmProjectTrust() error: %v", err)
+	}
+	if len(asked) != 0 {
+		t.Fatalf("claude prompted for %v", asked)
+	}
+	if p.EffectiveMountZellij() {
+		t.Error("mount_zellij: false was dropped")
+	}
+	if len(p.Mounts) != 0 {
+		t.Errorf("mounts: [] was dropped, got %v", p.Mounts)
+	}
+	if len(p.Packages) != 0 {
+		t.Errorf("packages: [] was dropped, got %v", p.Packages)
+	}
+	if len(p.EnvFile) != 0 {
+		t.Errorf("env_file: [] was dropped, got %v", p.EnvFile)
+	}
+}
+
+// TestLoad_UntrustedInvalidSiblingIsReported verifies that #207's warning
+// sees an unselected profile as declared: a broken setting that Load
+// withheld pending trust is still reported, without prompting.
+func TestLoad_UntrustedInvalidSiblingIsReported(t *testing.T) {
+	dir := t.TempDir()
+	mockLoadEnv(t, dir, false, t.TempDir())
+	t.Setenv("AW_TRUST_PROJECT", "")
+	var asked []string
+	promptTrust = func(_, name string, _ []sensitiveEntry) bool {
+		asked = append(asked, name)
+		return false
+	}
+
+	project := `
+profiles:
+  claude:
+    launch: claude
+  bad:
+    environment: container
+    launch: claude
+    mounts:
+      - target: /data
+`
+	if err := os.WriteFile(filepath.Join(dir, ".aw.yml"), []byte(project), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error: %v", err)
+	}
+	problems := ProfileProblems(cfg, "claude")
+	if len(problems) != 1 || !strings.Contains(problems[0], `"bad"`) {
+		t.Fatalf("ProfileProblems() = %q, want the bad profile", problems)
+	}
+	if err := ValidateDeclared(cfg, "claude"); err != nil {
+		t.Errorf("claude should be valid: %v", err)
+	}
+	if _, err := ConfirmProjectTrust(cfg, "claude"); err != nil {
+		t.Fatal(err)
+	}
+	if len(asked) != 0 {
+		t.Errorf("prompted for %v", asked)
+	}
+}
+
+// TestConfirmProjectTrust_DeclineCanMakeProfileValid verifies the launched
+// profile is validated as it will run: declining strips an invalid sensitive
+// setting (a mount without a source) and the rest still validates, while
+// approving keeps it and validation rejects it.
+func TestConfirmProjectTrust_DeclineCanMakeProfileValid(t *testing.T) {
+	project := `
+profiles:
+  broken-mount:
+    environment: container
+    launch: shell
+    mounts:
+      - target: /dst
+`
+	for _, approve := range []bool{false, true} {
+		t.Run(fmt.Sprintf("approve=%v", approve), func(t *testing.T) {
+			dir := t.TempDir()
+			mockLoadEnv(t, dir, false, t.TempDir())
+			t.Setenv("AW_TRUST_PROJECT", "")
+			asked := 0
+			promptTrust = func(_, _ string, _ []sensitiveEntry) bool {
+				asked++
+				return approve
+			}
+			if err := os.WriteFile(filepath.Join(dir, ".aw.yml"), []byte(project), 0644); err != nil {
+				t.Fatal(err)
+			}
+
+			cfg, err := Load()
+			if err != nil {
+				t.Fatalf("Load() error: %v", err)
+			}
+			p, err := ConfirmProjectTrust(cfg, "broken-mount")
+			if err != nil {
+				t.Fatalf("ConfirmProjectTrust() error: %v", err)
+			}
+			if asked != 1 {
+				t.Fatalf("asked %d times, want 1", asked)
+			}
+			err = ValidateNamed("broken-mount", p)
+			if approve && err == nil {
+				t.Error("approved profile with an invalid mount should fail validation")
+			}
+			if !approve {
+				if err != nil {
+					t.Errorf("declined profile should validate without its mounts: %v", err)
+				}
+				if len(p.Mounts) != 0 {
+					t.Errorf("declined mounts kept: %v", p.Mounts)
+				}
+			}
+		})
 	}
 }
