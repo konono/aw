@@ -139,6 +139,23 @@ aw default-init-script
 aw default-dockerfile
 ```
 
+## プロファイル設定の適用
+
+次の設定は、カスタム Dockerfile を使うプロファイルでもそのまま効きます。aw は Dockerfile をビルドしたあと、そのイメージを `FROM` にした小さなレイヤーを自動で生成してビルドし、そこで設定を適用します。
+
+| 設定 | 重ねるレイヤーでの処理 |
+|---|---|
+| `ca_cert` | `update-ca-certificates`（Debian 系）または `update-ca-trust`（RHEL 系）で登録 |
+| `packages` / `packages.txt` | `apt-get` または `dnf` でインストール |
+| `kubernetes.session_log` | pty-logger をインストール |
+
+- どれも設定していない場合、レイヤーは重ねません。Dockerfile のイメージをそのまま使います
+- 処理は root で行い、最後にベースイメージの `USER` に戻します
+- ベースイメージには、使う設定に応じて `update-ca-certificates` / `update-ca-trust` と `apt-get` / `dnf` が必要です
+- `build_env` は従来どおり `--build-arg` として Dockerfile に渡ります。Dockerfile に `ARG` を書けば受け取れます
+
+> **Note:** 以前は `ca_cert` を設定すると、Dockerfile と同じディレクトリに `ca-cert.pem` が置かれるだけで、登録は Dockerfile 側で行う必要がありました。互換性のため `ca-cert.pem` は引き続き置かれますが、自分で `COPY` して登録する必要はなくなりました。
+
 ## `container_user` との連携
 
 カスタム Dockerfile で `agent` 以外のユーザーを使う場合、`container_user` でそのユーザー名を aw に伝えてください。aw はこの値を使ってマウント先パス（`.gitconfig`、`.config/gh` など）やスナップショットの実行ユーザーを決定します。

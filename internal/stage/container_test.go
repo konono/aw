@@ -34,6 +34,21 @@ type mockDockerClient struct {
 	pullCalled        bool
 	pullImages        []string
 	pullSucceeds      bool
+	imageUser         string
+	builds            []mockBuild
+}
+
+// mockBuild records one Build call so tests can inspect a base build and the
+// overlay built on top of it.
+type mockBuild struct {
+	imageName    string
+	contextDir   string
+	buildArgs    map[string]string
+	contextFiles map[string][]byte
+}
+
+func (m *mockDockerClient) ImageUser(_ context.Context, _ string) (string, error) {
+	return m.imageUser, nil
 }
 
 func (m *mockDockerClient) CheckAvailable() error {
@@ -56,6 +71,12 @@ func (m *mockDockerClient) Build(_ context.Context, imageName, contextDir, _ str
 			m.buildContextFiles[e.Name()] = data
 		}
 	}
+	m.builds = append(m.builds, mockBuild{
+		imageName:    imageName,
+		contextDir:   contextDir,
+		buildArgs:    buildArgs,
+		contextFiles: m.buildContextFiles,
+	})
 	return nil
 }
 
@@ -967,44 +988,6 @@ func TestDockerStage_NoPackages_NoBuildArg(t *testing.T) {
 
 	if _, ok := dc.buildArgs["AW_EXTRA_PACKAGES"]; ok {
 		t.Error("AW_EXTRA_PACKAGES should not be set when no packages")
-	}
-}
-
-func TestDockerStage_Packages_CustomDockerfile_NoBuildArg(t *testing.T) {
-	homeDir := t.TempDir()
-
-	dockerfileDir := filepath.Join(homeDir, "docker")
-	if err := os.MkdirAll(dockerfileDir, 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dockerfileDir, "Dockerfile"), []byte("FROM ubuntu:22.04\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
-
-	dc := &mockDockerClient{available: true}
-	s := &DockerStage{
-		DockerClient: dc,
-		ConfigSyncer: &mockConfigSyncer{},
-		MountBuilder: &mockMountBuilder{},
-	}
-
-	ec := &pipeline.ExecutionContext{
-		Profile: profile.Profile{
-			Environment: profile.EnvironmentContainer,
-			Launch:      profile.LaunchClaude,
-			Dockerfile:  filepath.Join(dockerfileDir, "Dockerfile"),
-			Packages:    []string{"jq"},
-		},
-		HomeDir: homeDir,
-		WorkDir: t.TempDir(),
-	}
-
-	if err := s.Run(context.Background(), ec); err != nil {
-		t.Fatalf("Run() error: %v", err)
-	}
-
-	if _, ok := dc.buildArgs["AW_EXTRA_PACKAGES"]; ok {
-		t.Error("AW_EXTRA_PACKAGES should not be set with custom Dockerfile")
 	}
 }
 
