@@ -6,6 +6,19 @@
 
 * `launch: zellij` and the `zellij:` profile section are no longer supported. Use `launch: shell`, `launch: claude`, or another supported launcher instead. For multi-pane layouts, run [zellij](https://zellij.dev) externally.
 
+## [7.2.0](https://github.com/konono/aw/compare/v7.1.1...v7.2.0) (2026-12-15)
+
+
+### Features
+
+* **os:** add Debian 13 (trixie) as an OS template ([#215](https://github.com/konono/aw/issues/215)) ([324707b](https://github.com/konono/aw/commit/324707bacb2bcafb3d923ddfed83168358d461ed))
+* **os:** default to Debian 13 ([#219](https://github.com/konono/aw/issues/219)) ([6c19b7f](https://github.com/konono/aw/commit/6c19b7f2813161cf479ffaf5a6e12f00ba4cbd74))
+
+
+### Bug Fixes
+
+* **cursor:** stop reading Cursor credentials from the host Keychain ([#217](https://github.com/konono/aw/issues/217)) ([9e92d08](https://github.com/konono/aw/commit/9e92d0849f22aee01e5e7dc3819138be2fe1a509))
+
 ## [7.1.1](https://github.com/konono/aw/compare/v7.1.0...v7.1.1) (2026-12-14)
 
 
