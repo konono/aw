@@ -4,3 +4,6 @@ internal/image/embed/*.sh     eol=lf
 internal/image/embed/*.tmpl   eol=lf
 internal/image/embed/*.devbox eol=lf
 internal/cmd/embed/*.tmpl     eol=lf
+
+# Golden files are compared byte for byte.
+internal/image/testdata/**/*.golden eol=lf
