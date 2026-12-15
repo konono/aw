@@ -61,7 +61,7 @@ Unit tests + integration E2E (entrypoint is exercised via `runContainerCommand`)
 
 ```bash
 go test ./...
-go test -v -tags integration -timeout 30m ./internal/image/ -run TestIntegration_E2E/debian12
+go test -v -tags integration -timeout 30m ./internal/image/ -run TestIntegration_E2E/debian13
 ```
 
 ### New tool addition
@@ -87,7 +87,7 @@ go test -v -tags integration -timeout 10m ./internal/image/ -run TestIntegration
 These are NOT covered by go test. Manual `aw --` testing required:
 
 ```bash
-aw test-debian12-claude -- claude --version
+aw test-debian13-claude -- claude --version
 ```
 
 ### Pre-release (full matrix)
@@ -97,13 +97,13 @@ go test ./...
 go test -v -tags integration -timeout 60m ./internal/image/
 
 # Manual: representative aw -- checks
-aw test-debian12-claude -- claude --version
+aw test-debian13-claude -- claude --version
 podman images | grep aw-container
 ```
 
 ## Test profiles
 
-`.aw.yml` in the project root defines 21 test profiles (5 OS × 4 tools, plus a debian12 shell profile) for `aw -- <cmd>` manual testing. See `aw profiles` for the full list.
+`.aw.yml` in the project root defines 21 test profiles (5 OS × 4 tools, plus a debian13 shell profile) for `aw -- <cmd>` manual testing. See `aw profiles` for the full list.
 
 # Architecture: Container Image
 

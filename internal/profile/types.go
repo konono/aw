@@ -293,12 +293,12 @@ func (d *ProfileDefaults) UnmarshalYAML(value *yaml.Node) error {
 	return nil
 }
 
-// EffectiveOS returns the OS template, defaulting to "debian12" if empty.
+// EffectiveOS returns the OS template, defaulting to "debian13" if empty.
 func (p *Profile) EffectiveOS() OSTemplate {
 	if p.OS != "" {
 		return p.OS
 	}
-	return OSDebian12
+	return OSDebian13
 }
 
 // EffectiveContainerRuntime returns the container runtime, defaulting to "docker".

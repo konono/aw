@@ -29,18 +29,20 @@ ghcr.io/konono/aw-cursor:3.5.0-ubi10
 ```
 
 ツール: `claude`, `codex`, `opencode`, `cursor`
-OS: `debian12`（デフォルト）, `debian13`, `ubuntu2604`, `ubi9`, `ubi10`
+OS: `debian13`（デフォルト）, `debian12`, `ubuntu2604`, `ubi9`, `ubi10`
 
 ### タグ体系
 
 | タグ | 説明 |
 |------|------|
-| `<version>-debian12` | バージョン + OS 固定 (e.g. `3.5.0-debian12`) |
+| `<version>-debian13` | バージョン + OS 固定 (e.g. `3.5.0-debian13`) |
 | `<version>` | バージョン固定、デフォルト OS |
-| `debian12` | 最新版 + OS 固定 |
+| `debian13` | 最新版 + OS 固定 |
 | `latest` | 最新版 + デフォルト OS |
-| `<version>-debian12-amd64` | arch 固定 |
-| `<version>-debian12-arm64` | arch 固定 |
+| `<version>-debian13-amd64` | arch 固定 |
+| `<version>-debian13-arm64` | arch 固定 |
+
+デフォルト OS は v7.2 で `debian12` から `debian13` に変わりました。`<version>` と `latest` は、それ以降のリリースでは debian13 のイメージを指します。
 
 Multi-arch manifest list により、`docker pull` / `podman pull` 時にホストのアーキテクチャが自動選択されます。
 

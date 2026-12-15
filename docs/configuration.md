@@ -350,12 +350,14 @@ profiles:
 組み込みのコンテナ OS テンプレート。有効な値:
 
 - `debian12`
-- `debian13`
+- `debian13`（省略時のデフォルト）
 - `ubi9`
 - `ubi10`
 - `ubuntu2604`
 
 `environment: container` の場合のみ有効。`dockerfile` と排他的です。
+
+省略時のデフォルトは v7.2 で `debian12` から `debian13` に変わりました。Debian 12 を使い続けたい場合は `os: debian12` を明示してください。`aw build` で作った snapshot イメージは `image:` に書き戻されたイメージ名で起動するため、作り直すまで元の OS のままです。
 
 ### `image`（任意）
 
@@ -627,7 +629,7 @@ aw build claude --build-arg GITHUB_TOKEN=$GITHUB_TOKEN
 - `codex`
 - `opencode`
 - `cursor`
-- `debian13-shell`
+- `debian12-shell`
 - `ubi9-shell`
 - `ubi10-shell`
 - `ubuntu2604-shell`

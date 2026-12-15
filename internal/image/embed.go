@@ -77,7 +77,7 @@ func DepsScript() []byte {
 }
 
 func DefaultDockerfile() []byte {
-	b, err := RenderDockerfile(profile.OSDebian12, containerenv.Default())
+	b, err := RenderDockerfile(profile.OSDebian13, containerenv.Default())
 	if err != nil {
 		panic(fmt.Sprintf("rendering default Dockerfile: %v", err))
 	}

@@ -51,7 +51,7 @@ while [[ $# -gt 0 ]]; do
       echo "Usage: $0 [--quick|--full|--images-only] [--version X.Y.Z]"
       echo ""
       echo "Modes:"
-      echo "  --quick        (default) Image check + debian12 tool launch + core tests"
+      echo "  --quick        (default) Image check + debian13 tool launch + core tests"
       echo "  --full         Image check + all tool profiles launch + core tests"
       echo "  --images-only  GHCR image existence check only (no container launch)"
       echo ""
@@ -177,8 +177,8 @@ if [ "$MODE" = "full" ]; then
   TEST_OSES=("${OSES[@]}")
   section "2. ツール起動テスト (full: ${#LAUNCH_TOOLS[@]} tools × ${#TEST_OSES[@]} OS)"
 else
-  TEST_OSES=(debian12)
-  section "2. ツール起動テスト (quick: ${#LAUNCH_TOOLS[@]} tools × debian12)"
+  TEST_OSES=(debian13)
+  section "2. ツール起動テスト (quick: ${#LAUNCH_TOOLS[@]} tools × debian13)"
 fi
 
 cd "$REPO_ROOT"
@@ -215,7 +215,7 @@ section "3. gh CLI / mise プリインストール確認"
 
 cd "$REPO_ROOT"
 
-GH_OUT=$($AW test-debian12-claude -- gh --version 2>&1) || true
+GH_OUT=$($AW test-debian13-claude -- gh --version 2>&1) || true
 if echo "$GH_OUT" | grep -q "gh version"; then
   GH_VER=$(echo "$GH_OUT" | grep "gh version" | head -1 | xargs)
   pass "gh CLI: $GH_VER"
@@ -223,7 +223,7 @@ else
   fail "gh CLI が見つからない"
 fi
 
-MISE_OUT=$($AW test-debian12-claude -- mise --version 2>&1) || true
+MISE_OUT=$($AW test-debian13-claude -- mise --version 2>&1) || true
 if echo "$MISE_OUT" | grep -q "202[0-9]"; then
   MISE_VER=$(echo "$MISE_OUT" | grep "202[0-9]" | head -1 | xargs)
   pass "mise: $MISE_VER"
@@ -242,14 +242,14 @@ write_test_config() {
   cat > .aw.yml << 'YAML'
 profiles:
   test-claude:
-    os: debian12
+    os: debian13
     launch: claude
   test-claude-dood:
-    os: debian12
+    os: debian13
     launch: claude
     mount_container_sock: true
   test-claude-gh:
-    os: debian12
+    os: debian13
     launch: claude
     gh_token: true
 YAML

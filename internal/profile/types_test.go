@@ -33,7 +33,7 @@ func TestProfile_EffectiveOS(t *testing.T) {
 		os   OSTemplate
 		want OSTemplate
 	}{
-		{"empty defaults to debian12", "", OSDebian12},
+		{"empty defaults to debian13", "", OSDebian13},
 		{"explicit debian12", OSDebian12, OSDebian12},
 		{"debian13", OSDebian13, OSDebian13},
 		{"ubi9", OSUBI9, OSUBI9},

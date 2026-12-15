@@ -30,7 +30,7 @@ jobs:
       fail-fast: false
       matrix:
         tool: [base, claude, codex, opencode, cursor]
-        os: [debian12]
+        os: [debian13]
     steps:
       - uses: actions/checkout@v5
 
@@ -93,10 +93,10 @@ jobs:
               '',
               '```bash',
               '# Pull and test:',
-              ...tools.map(t => `docker pull ghcr.io/konono/aw-${t}:${tag}-debian12`),
+              ...tools.map(t => `docker pull ghcr.io/konono/aw-${t}:${tag}-debian13`),
               '',
               '# Or use with aw (set image in profile):',
-              `#   image: ghcr.io/konono/aw-claude:${tag}-debian12`,
+              `#   image: ghcr.io/konono/aw-claude:${tag}-debian13`,
               '```',
               '',
               `<sub>Built from ${context.sha.substring(0, 7)}</sub>`,
@@ -136,7 +136,7 @@ jobs:
         with:
           script: |
             const pr = ${{ github.event.pull_request.number }};
-            const exactTag = `pr-${pr}-debian12`;
+            const exactTag = `pr-${pr}-debian13`;
             const org = context.repo.owner;
             for (const tool of ['base', 'claude', 'codex', 'opencode', 'cursor']) {
               const pkg = `aw-${tool}`;

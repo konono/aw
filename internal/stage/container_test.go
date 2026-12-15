@@ -1326,7 +1326,7 @@ func TestResolveOfficialImage_PackagesInstallAtStartup(t *testing.T) {
 			if dc.buildCalled || dc.pullCalled || !dc.imageExistsCalled {
 				t.Errorf("expected local official image without a build, got build=%v pull=%v inspect=%v", dc.buildCalled, dc.pullCalled, dc.imageExistsCalled)
 			}
-			if ec.DockerImage != OfficialImageName("claude", profile.OSDebian12) {
+			if ec.DockerImage != OfficialImageName("claude", profile.OSDebian13) {
 				t.Errorf("DockerImage = %q, want official image", ec.DockerImage)
 			}
 			if got := pipeline.ContainerEnvVars(ec, "claude")["AW_PACKAGES"]; got != "jq" {
