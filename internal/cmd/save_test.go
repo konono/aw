@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -309,7 +310,10 @@ type fakeSaver struct {
 	env       map[string]string
 	failEnv   map[string]error // inspect command failures, keyed by env var
 	commits   []string
+	changes   [][]string
 	inspected []string
+	commitEnv docker.CommitEnv
+	envErr    error // InspectCommitEnv failure
 }
 
 func (f *fakeSaver) InspectContainerEnv(_ context.Context, containerName, envKey string) (string, error) {
@@ -324,9 +328,14 @@ func (f *fakeSaver) InspectContainerEnv(_ context.Context, containerName, envKey
 	return v, nil
 }
 
-func (f *fakeSaver) Commit(_ context.Context, containerID, imageName string, _ []string) error {
+func (f *fakeSaver) Commit(_ context.Context, containerID, imageName string, changes []string) error {
 	f.commits = append(f.commits, containerID+"=>"+imageName)
+	f.changes = append(f.changes, changes)
 	return nil
+}
+
+func (f *fakeSaver) InspectCommitEnv(_ context.Context, _ string) (docker.CommitEnv, error) {
+	return f.commitEnv, f.envErr
 }
 
 // newSaveWorkspace creates a git repo with an .aw.yml defining profileName.
@@ -401,6 +410,74 @@ func TestSaveSelectedContainer_RegularContainer(t *testing.T) {
 	}
 	if !strings.Contains(string(data), "aw-save:test") {
 		t.Errorf("config should record the saved image, got:\n%s", data)
+	}
+}
+
+// The saved image gets the original image's environment back: aw's runtime
+// values, secrets included, are not committed or passed on the command line.
+func TestSaveSelectedContainer_RestoresImageEnv(t *testing.T) {
+	const containerName = "aw-claude-dev-1234"
+	const profileName = "claude-dev"
+	const secret = "AW-RUNTIME-SECRET-MARKER"
+
+	workspace := newSaveWorkspace(t, profileName)
+	saver := &fakeSaver{
+		env: map[string]string{"HOST_WORKSPACE": workspace},
+		commitEnv: docker.CommitEnv{
+			Container: []string{"PATH=/usr/bin", "API_KEY=" + secret, "LANG=" + secret, "HOST_WORKSPACE=" + workspace},
+			Image:     []string{"PATH=/usr/bin", "LANG=C.UTF-8"},
+		},
+	}
+	entry := &containerEntry{ContainerInfo: docker.ContainerInfo{Name: containerName}, Runtime: "podman"}
+
+	if err := saveSelectedContainer(context.Background(), saver, entry, profileName, "aw-save:test"); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(saver.changes) != 1 {
+		t.Fatalf("expected one commit, got %d", len(saver.changes))
+	}
+	changes := saver.changes[0]
+	for _, want := range []string{`ENV API_KEY=""`, `ENV LANG="C.UTF-8"`, `ENV HOST_WORKSPACE=""`} {
+		if !slices.Contains(changes, want) {
+			t.Errorf("changes %q missing %q", changes, want)
+		}
+	}
+	for _, c := range changes {
+		if strings.Contains(c, secret) {
+			t.Errorf("runtime value passed to commit: %q", c)
+		}
+		if strings.HasPrefix(c, "ENV PATH=") {
+			t.Errorf("unchanged variable should be left alone: %q", c)
+		}
+	}
+}
+
+// Without the environments the commit cannot be made safe, so it is not made.
+const secretMarker = "AW-RUNTIME-SECRET-MARKER"
+
+func TestSaveSelectedContainer_CommitEnvFailureAborts(t *testing.T) {
+	const profileName = "claude-dev"
+	workspace := newSaveWorkspace(t, profileName)
+	for name, saver := range map[string]*fakeSaver{
+		"inspect fails": {env: map[string]string{"HOST_WORKSPACE": workspace}, envErr: errors.New("inspect failed")},
+		"unparsable":    {env: map[string]string{"HOST_WORKSPACE": workspace}, commitEnv: docker.CommitEnv{Container: []string{"BROKEN"}}},
+		// Malformed entries can still carry a secret; it must not reach the error.
+		"empty name":   {env: map[string]string{"HOST_WORKSPACE": workspace}, commitEnv: docker.CommitEnv{Container: []string{"=" + secretMarker}}},
+		"no separator": {env: map[string]string{"HOST_WORKSPACE": workspace}, commitEnv: docker.CommitEnv{Container: []string{"A=1"}, Image: []string{secretMarker}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			entry := &containerEntry{ContainerInfo: docker.ContainerInfo{Name: "aw-claude-dev-1"}, Runtime: "podman"}
+			err := saveSelectedContainer(context.Background(), saver, entry, profileName, "aw-save:test")
+			if err == nil {
+				t.Fatal("expected the save to fail")
+			}
+			if strings.Contains(err.Error(), secretMarker) {
+				t.Errorf("error leaks the entry value: %v", err)
+			}
+			if len(saver.commits) != 0 {
+				t.Errorf("Commit must not be called, got %v", saver.commits)
+			}
+		})
 	}
 }
 

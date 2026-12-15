@@ -106,6 +106,10 @@ func (m *mockDockerClient) Commit(_ context.Context, _, _ string, _ []string) er
 	return nil
 }
 
+func (m *mockDockerClient) InspectCommitEnv(_ context.Context, _ string) (docker.CommitEnv, error) {
+	return docker.CommitEnv{}, nil
+}
+
 func (m *mockDockerClient) Pull(_ context.Context, imageName string) error {
 	m.pullCalled = true
 	m.pullImages = append(m.pullImages, imageName)

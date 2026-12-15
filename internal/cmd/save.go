@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -76,6 +77,7 @@ func (s *SaveCmd) Run() error {
 type containerSaver interface {
 	InspectContainerEnv(ctx context.Context, containerName, envKey string) (string, error)
 	Commit(ctx context.Context, containerID, imageName string, changes []string) error
+	InspectCommitEnv(ctx context.Context, containerID string) (docker.CommitEnv, error)
 }
 
 func saveSelectedContainer(ctx context.Context, client containerSaver, entry *containerEntry, profileName, imageNameOverride string) error {
@@ -114,8 +116,20 @@ func saveSelectedContainer(ctx context.Context, client containerSaver, entry *co
 		imageName = computeSaveImageName(profileName)
 	}
 
+	// The container was started with aw's environment, secrets included;
+	// the saved image gets the original image's environment back instead.
+	commitEnv, err := client.InspectCommitEnv(ctx, entry.Name)
+	if err != nil {
+		return fmt.Errorf("reading the environment of container %q: %w", entry.Name, err)
+	}
+	restore, err := docker.EnvRestoreChanges(commitEnv, nil)
+	if err != nil {
+		return fmt.Errorf("container %q: %w", entry.Name, err)
+	}
+	changes := append(slices.Clone(commitBaseChanges), restore...)
+
 	fmt.Fprintf(os.Stderr, "Committing container '%s' as '%s'...\n", entry.Name, imageName)
-	if err := client.Commit(ctx, entry.Name, imageName, commitBaseChanges); err != nil {
+	if err := client.Commit(ctx, entry.Name, imageName, changes); err != nil {
 		return fmt.Errorf("committing container: %w", err)
 	}
 
