@@ -146,6 +146,70 @@ func (s *DockerStage) buildImage(ctx context.Context, ec *pipeline.ExecutionCont
 		return "", fmt.Errorf("building image: %w", err)
 	}
 
+	if customDockerfile != "" {
+		return s.buildOverlay(ctx, ec, cenv, imageName)
+	}
+	return imageName, nil
+}
+
+// buildOverlay applies ca_cert, packages and kubernetes.session_log on top of
+// an image built from a custom Dockerfile, so those settings work the same as
+// with the built-in templates. It returns baseImage unchanged when none of
+// them are set.
+func (s *DockerStage) buildOverlay(ctx context.Context, ec *pipeline.ExecutionContext, cenv containerenv.Config, baseImage string) (string, error) {
+	opts := image.OverlayOptions{SessionLog: cenv.SessionLog}
+	var applied []string
+	if ec.Profile.CACert != "" {
+		certPath := pathutil.ExpandTilde(ec.Profile.CACert, ec.HomeDir)
+		data, err := os.ReadFile(certPath)
+		if err != nil {
+			return "", fmt.Errorf("reading ca_cert %q: %w", ec.Profile.CACert, err)
+		}
+		opts.CACert = data
+		applied = append(applied, "ca_cert")
+	}
+	packages := strings.Join(pipeline.CollectPackages(ec.Profile.Packages, ec.OrigWorkDir), " ")
+	if packages != "" {
+		applied = append(applied, "packages")
+	}
+	if opts.SessionLog {
+		applied = append(applied, "session_log")
+	}
+	if len(applied) == 0 {
+		return baseImage, nil
+	}
+
+	user, err := s.DockerClient.ImageUser(ctx, baseImage)
+	if err != nil {
+		return "", fmt.Errorf("reading USER of %q: %w", baseImage, err)
+	}
+	opts.User = user
+
+	overlayDir, cleanup, err := image.PrepareOverlayContext(opts)
+	if err != nil {
+		return "", fmt.Errorf("preparing overlay build context: %w", err)
+	}
+	defer cleanup()
+
+	df, err := os.ReadFile(filepath.Join(overlayDir, "Dockerfile"))
+	if err != nil {
+		return "", fmt.Errorf("reading overlay Dockerfile: %w", err)
+	}
+	hashInput := baseImage + "\n" + string(df) + "\n" + string(opts.CACert) + "\n" + packages
+	if opts.SessionLog {
+		hashInput += "\nsession_log"
+	}
+	imageName := fmt.Sprintf("%s:%x", defaultImageName, sha256.Sum256([]byte(hashInput)))
+	imageName = imageName[:len(defaultImageName)+1+12]
+
+	buildArgs := map[string]string{"AW_OVERLAY_BASE": baseImage}
+	if packages != "" {
+		buildArgs["AW_EXTRA_PACKAGES"] = packages
+	}
+	fmt.Fprintf(os.Stderr, "Applying %s on top of '%s' as '%s'...\n", strings.Join(applied, ", "), baseImage, imageName)
+	if err := s.DockerClient.Build(ctx, imageName, overlayDir, "", buildArgs, ec.NoCache); err != nil {
+		return "", fmt.Errorf("building overlay image: %w", err)
+	}
 	return imageName, nil
 }
 

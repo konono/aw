@@ -381,6 +381,8 @@ profiles:
 
 カスタム Dockerfile のパス。git ルートからの相対パス（絶対パスも可）。`environment: container` の場合のみ有効。`os` と排他的です。`image` と併用可能（`aw run` は `image` を使い、`aw build` は `dockerfile` でビルド）。
 
+`ca_cert`、`packages` / `packages.txt`、`kubernetes.session_log` はカスタム Dockerfile でも効きます。aw は Dockerfile をビルドしたあと、そのイメージの上にこれらを適用するレイヤーを自動で重ねます。Dockerfile 側に何か書く必要はありません。詳しくは [カスタム Dockerfile ガイド](custom-dockerfile.md#プロファイル設定の適用) を参照してください。
+
 ### `mise_install`（任意）
 
 コンテナ起動時のプロジェクト mise.toml のインストール（および mise 未インストール時の curl フォールバック）を実行するかどうか。デフォルトは `true`（インストール実行）。`false` に設定するとスキップします。`environment: container` の場合のみ有効。
@@ -441,7 +443,7 @@ profiles:
 パッケージは 2 つの経路でインストールされます。`packages` や `packages.txt` だけを理由に、通常の `aw` 起動時にイメージをビルドすることはありません:
 
 1. **通常起動時**（カスタム `dockerfile` 使用時を含む全モード）— `AW_PACKAGES` 環境変数としてコンテナに渡され、`aw-init.sh` が未インストールのものだけを `apt-get` または `dnf` でインストールします
-2. **`aw build` 実行時**（`os` テンプレート使用時）— `AW_EXTRA_PACKAGES` ビルド引数として Dockerfile に渡され、イメージレイヤーに組み込まれます。イメージハッシュにも含まれるため、パッケージ構成が変わるとイメージが再ビルドされます
+2. **`aw build` 実行時**（`os` テンプレート使用時）— `AW_EXTRA_PACKAGES` ビルド引数として Dockerfile に渡され、イメージレイヤーに組み込まれます。イメージハッシュにも含まれるため、パッケージ構成が変わるとイメージが再ビルドされます。カスタム `dockerfile` 使用時は、Dockerfile のビルドのたびに aw が重ねるレイヤーへ組み込まれます
 
 起動時はパッケージ一覧の指紋ではなく、Debian の `dpkg-query` または UBI の `rpm -q` で実際のインストール状態を確認します。`aw build` 済みのイメージなどで全パッケージが揃っていれば、`apt-get` / `dnf` は呼びません。`packages.txt` に追加した分だけが次の起動でインストールされます。
 

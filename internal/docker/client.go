@@ -55,6 +55,7 @@ type Client interface {
 	CheckAvailable() error
 	Build(ctx context.Context, imageName, contextDir, dockerfilePath string, buildArgs map[string]string, noCache bool) error
 	ImageExists(ctx context.Context, imageName string) (bool, error)
+	ImageUser(ctx context.Context, imageName string) (string, error)
 	Pull(ctx context.Context, imageName string) error
 	Save(ctx context.Context, imageName, outputPath string) error
 	Tag(ctx context.Context, source, target string) error
@@ -146,6 +147,17 @@ func (c *ShellClient) ImageExists(ctx context.Context, imageName string) (bool, 
 		return false, err
 	}
 	return true, nil
+}
+
+// ImageUser returns the USER configured in a local image. An image without
+// USER returns an empty string.
+func (c *ShellClient) ImageUser(ctx context.Context, imageName string) (string, error) {
+	cmd := exec.CommandContext(ctx, c.dockerCmd(), "image", "inspect", "--format", "{{.Config.User}}", imageName)
+	output, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("%s image inspect %q: %w", c.dockerCmd(), imageName, err)
+	}
+	return strings.TrimSpace(string(output)), nil
 }
 
 func isImageInspectNotFound(output []byte) bool {
