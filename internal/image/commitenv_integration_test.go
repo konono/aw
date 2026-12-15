@@ -28,6 +28,7 @@ import (
 func TestIntegration_CommitRestoresImageEnv(t *testing.T) {
 	runtime := detectRuntime()
 	const marker = "AW-RUNTIME-SECRET-MARKER"
+	logStorageInfo(t, runtime)
 
 	baseDir := t.TempDir()
 	dockerfile := "FROM docker.io/library/debian:trixie-slim\n" +
@@ -157,4 +158,24 @@ func imageEnv(ctx context.Context, t *testing.T, runtime, image string) map[stri
 		m[k] = v
 	}
 	return m
+}
+
+// logStorageInfo records the runtime version and image store, so results can
+// be compared across runners (whether commit keeps container_config may
+// depend on them).
+func logStorageInfo(t *testing.T, runtime string) {
+	t.Helper()
+	if runtime != "docker" {
+		return
+	}
+	for _, format := range []string{
+		"{{.Server.Version}}",
+	} {
+		out, err := exec.Command(runtime, "version", "--format", format).CombinedOutput()
+		t.Logf("docker version %s: %s (err=%v)", format, strings.TrimSpace(string(out)), err)
+	}
+	for _, format := range []string{"{{.Driver}}", "{{json .DriverStatus}}"} {
+		out, err := exec.Command(runtime, "info", "--format", format).CombinedOutput()
+		t.Logf("docker info %s: %s (err=%v)", format, strings.TrimSpace(string(out)), err)
+	}
 }
