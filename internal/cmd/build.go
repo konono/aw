@@ -93,8 +93,9 @@ func (b *BuildCmd) Run() error {
 	var resultImage string
 
 	if hasBuildInputs(ec, incl, envVars) {
-		dockerStage := stage.NewDockerStage()
-		if err := dockerStage.Run(context.Background(), ec); err != nil {
+		// The snapshot runs its own container, so only the image is needed:
+		// no config staging, mounts or host setup (SSH tunnel and the like).
+		if err := newBuildImageResolver().ResolveImage(context.Background(), ec); err != nil {
 			return err
 		}
 
@@ -323,6 +324,14 @@ var commitBaseChanges = []string{
 	`ENTRYPOINT ["/entrypoint.sh"]`,
 	`CMD ["bash"]`,
 }
+
+// buildImageResolver is the part of stage.DockerStage that aw build uses.
+type buildImageResolver interface {
+	ResolveImage(ctx context.Context, ec *pipeline.ExecutionContext) error
+}
+
+// newBuildImageResolver is replaced in tests.
+var newBuildImageResolver = func() buildImageResolver { return stage.NewDockerStage() }
 
 var tagUnsafe = regexp.MustCompile(`[^a-zA-Z0-9._-]`)
 

@@ -137,7 +137,9 @@ func buildToolAuthProfile(cfg *profile.Config, tool string) (profile.Profile, st
 func buildAuthStages(p profile.Profile, action awauth.Action) []pipeline.Stage {
 	var stages []pipeline.Stage
 	if p.Environment == profile.EnvironmentContainer {
-		stages = append(stages, stage.NewDockerStage(), &stage.EnvStage{})
+		ds := stage.NewDockerStage()
+		ds.SkipHostFeatures = true
+		stages = append(stages, ds, &stage.EnvStage{})
 	}
 	stages = append(stages, &stage.AuthStage{Action: action})
 	return stages
