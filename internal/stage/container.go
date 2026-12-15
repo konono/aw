@@ -308,12 +308,6 @@ func (s *DockerStage) syncToolConfig(ec *pipeline.ExecutionContext, tool string,
 		}
 	}
 
-	if tool == "cursor" && toolStageDir != "" {
-		if err := seedCursorAuth(toolStageDir, ec.HomeDir); err != nil {
-			fmt.Fprintf(os.Stderr, "Warning: cursor auth seed: %v\n", err)
-		}
-	}
-
 	if tool == "claude" && toolStageDir != "" {
 		onboardingPath := filepath.Join(toolStageDir, ".claude.json")
 		if err := s.ConfigSyncer.EnsureOnboardingState(onboardingPath); err != nil {

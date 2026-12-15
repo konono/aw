@@ -48,7 +48,11 @@ aw login claude            # aw auth login claude の短縮形
 
 ### Cursor
 
-`aw auth login cursor` は `agent login` を実行します。OAuth トークンは macOS では Keychain から、Linux では `~/.config/cursor/auth.json` からコンテナ staging に seed されます。API キーで使う場合は `env: CURSOR_API_KEY` を設定し、`auth` を省略できます。`auth.on_launch.check` は Cursor では未対応です。
+`aw auth login cursor` はコンテナ内で `agent login` を実行します。ログインした結果は `~/.agent-workspace/cursor/` に保存され、次回以降の起動でも使われます。API キーで使う場合は `env: CURSOR_API_KEY` を設定し、`auth` を省略できます。`auth.on_launch.check` は Cursor では未対応です。
+
+aw はホストの Cursor のトークン（macOS の Keychain や `~/.config/cursor/auth.json`）を読みません。以前のバージョンは起動時に Keychain から `security find-generic-password` でトークンを取り出してコンテナに渡していましたが、別アプリの認証情報を取り出すこの動きはセキュリティ製品に情報窃取として検知されるおそれがあるため廃止しました。以前のバージョンでステージに作られた `~/.agent-workspace/cursor/auth.json` はそのまま使われます。
+
+`aw manifest` でも Cursor のトークンは自動では取り込みません。環境変数 `CURSOR_API_KEY` があれば Secret に入ります。それ以外の方法で認証情報を渡す場合は `kubernetes.secrets` に明示してください。
 
 ## `auth.on_launch.check`
 

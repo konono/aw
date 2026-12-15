@@ -48,10 +48,12 @@ var OpenCodeSyncSpec = ToolSyncSpec{
 }
 
 // CursorSyncSpec syncs Cursor CLI config while preserving session data.
-// auth.json is seeded (not overwritten) so in-container login persists.
+// The host auth.json is deliberately not copied: aw never reads Cursor's
+// host credentials. auth.json written by an in-container `agent login`
+// stays in the stage because SyncToolSettings does not delete files that
+// are not listed in the spec.
 var CursorSyncSpec = ToolSyncSpec{
-	Files:     []string{"cli-config.json"},
-	SeedFiles: []string{"auth.json"},
+	Files: []string{"cli-config.json"},
 }
 
 // Syncer syncs host AI tool settings to the container-side staging directory.
