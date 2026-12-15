@@ -3,12 +3,15 @@
 package image
 
 import (
+	"archive/tar"
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -96,8 +99,46 @@ func TestIntegration_CommitRestoresImageEnv(t *testing.T) {
 		t.Fatal(err)
 	}
 	if bytes.Contains(data, []byte(marker)) {
-		t.Error("runtime value in the saved image archive")
+		t.Errorf("runtime value in the saved image archive: %s", markerLocations(t, archive, marker))
 	}
+}
+
+// markerLocations names the archive entries holding marker and, for JSON
+// entries, the top-level keys whose value holds it, so a failure says which
+// part of the image kept the value.
+func markerLocations(t *testing.T, archive, marker string) string {
+	t.Helper()
+	f, err := os.Open(archive)
+	if err != nil {
+		return err.Error()
+	}
+	defer func() { _ = f.Close() }()
+	var found []string
+	tr := tar.NewReader(f)
+	for {
+		hdr, err := tr.Next()
+		if err != nil {
+			break
+		}
+		data, err := io.ReadAll(tr)
+		if err != nil || !bytes.Contains(data, []byte(marker)) {
+			continue
+		}
+		loc := hdr.Name
+		var obj map[string]json.RawMessage
+		if json.Unmarshal(data, &obj) == nil {
+			var keys []string
+			for k, v := range obj {
+				if bytes.Contains(v, []byte(marker)) {
+					keys = append(keys, k)
+				}
+			}
+			sort.Strings(keys)
+			loc += " keys=" + strings.Join(keys, ",")
+		}
+		found = append(found, loc)
+	}
+	return strings.Join(found, "; ")
 }
 
 func imageEnv(ctx context.Context, t *testing.T, runtime, image string) map[string]string {
