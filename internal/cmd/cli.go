@@ -53,7 +53,7 @@ type CLI struct {
 	// Subcommands
 	Run               RunCmd               `cmd:"" default:"withargs" help:"Run a profile (default command)."`
 	Profiles          ProfilesCmd          `cmd:"" help:"List available profiles."`
-	Init              InitCmd              `cmd:"" help:"Write the built-in config to ~/.config/aw/config.yml."`
+	Init              InitCmd              `cmd:"" help:"Write the built-in config (aw init) or a custom Dockerfile scaffold (aw init dockerfile)."`
 	Auth              AuthCmd              `cmd:"" help:"Run auth login/logout/status for a tool."`
 	Login             LoginCmd             `cmd:"" help:"Alias for 'auth login'."`
 	Build             BuildCmd             `cmd:"" help:"Build a profile's container image."`
@@ -105,7 +105,21 @@ func (r *RunCmd) Validate() error {
 
 // InitCmd writes default config.
 type InitCmd struct {
-	Force bool `name:"force" help:"Overwrite existing config file."`
+	Force bool `name:"force" help:"Overwrite an existing file."`
+
+	Config     InitConfigCmd     `cmd:"" default:"1" hidden:"" help:"Write the built-in config to ~/.config/aw/config.yml."`
+	Dockerfile InitDockerfileCmd `cmd:"" help:"Write a custom Dockerfile based on the profile's official aw image."`
+}
+
+// InitConfigCmd writes the built-in config. It is the default for a bare
+// "aw init".
+type InitConfigCmd struct{}
+
+// InitDockerfileCmd writes a custom Dockerfile scaffold.
+type InitDockerfileCmd struct {
+	Profile string `arg:"" optional:"" help:"Profile to base the Dockerfile on (default: the default profile)." completion-predictor:"profile"`
+	Output  string `short:"o" name:"output" help:"Path to write (default: aw-docker/Dockerfile)." placeholder:"PATH"`
+	Apply   bool   `name:"apply" negatable:"" default:"true" help:"Set dockerfile: for the profile in the project's .aw.yml."`
 }
 
 // AuthCmd handles auth subcommands.

@@ -289,6 +289,8 @@ aw save      # コンテナを起動したまま、別のターミナルで実�
 
 既存のイメージを土台にしたいときは、プロファイルに `dockerfile:` を指定します。Playwright 用のブラウザを入れたイメージなどが作れます（[カスタム Dockerfile](docs/custom-dockerfile.md)）。
 
+`aw init dockerfile` を実行すると、公式イメージを土台にした Dockerfile の雛形が `aw-docker/Dockerfile` に書き出され、`.aw.yml` のプロファイルに `dockerfile:` が設定されます。足したいものを書き加えて `aw build <profile>` を実行してください。
+
 ```yaml
 profiles:
   playwright:
@@ -321,6 +323,7 @@ aw profiles                   # プロファイル一覧
 aw login <tool>               # 認証（claude / codex / opencode / cursor）
 aw auth status <tool>         # 認証状態の確認
 aw init                       # スターター設定を書き出す
+aw init dockerfile [profile]  # 公式イメージを土台にした Dockerfile の雛形を書き出す
 aw build <profile>            # イメージに焼き込む
 aw save                       # コンテナの状態を保存
 aw manifest <profile>         # Kubernetes マニフェストを生成

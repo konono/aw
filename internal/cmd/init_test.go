@@ -69,7 +69,7 @@ func TestRunInit_CreatesConfig(t *testing.T) {
 
 	cmd := &InitCmd{Force: false}
 	stdout, stderr := captureOutput(t, func() {
-		if err := cmd.Run(); err != nil {
+		if err := (&InitConfigCmd{}).Run(cmd); err != nil {
 			t.Fatalf("InitCmd.Run() error: %v", err)
 		}
 	})
@@ -105,7 +105,7 @@ func TestRunInit_DoesNotOverwriteExistingConfig(t *testing.T) {
 
 	cmd := &InitCmd{Force: false}
 	stdout, stderr := captureOutput(t, func() {
-		err := cmd.Run()
+		err := (&InitConfigCmd{}).Run(cmd)
 		if err == nil {
 			t.Fatalf("InitCmd.Run() should return error for existing config")
 		}
@@ -141,7 +141,7 @@ func TestRunInit_ForceOverwritesExistingConfig(t *testing.T) {
 
 	cmd := &InitCmd{Force: true}
 	stdout, stderr := captureOutput(t, func() {
-		if err := cmd.Run(); err != nil {
+		if err := (&InitConfigCmd{}).Run(cmd); err != nil {
 			t.Fatalf("InitCmd.Run() error: %v", err)
 		}
 	})
