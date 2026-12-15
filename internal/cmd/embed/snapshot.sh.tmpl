@@ -72,10 +72,13 @@ if [ -n "$MISE_TOML" ]; then
     else
       MISE_LOCK_ENV="export MISE_LOCKFILE=false"
     fi
-    MISE_CMD="export HOME={{.Home}} && export MISE_DATA_DIR={{.Home}}/.local/share/mise && export MISE_CONFIG_DIR={{.Home}}/.config/mise && export MISE_TRUSTED_CONFIG_PATHS=$WORKSPACE && export MISE_YES=1 && $MISE_LOCK_ENV"
+    # Re-parsed by run_as_user's bash, so the paths are shell-quoted.
+    printf -v MISE_CMD 'export HOME=%q && export MISE_DATA_DIR=%q && export MISE_CONFIG_DIR=%q && export MISE_TRUSTED_CONFIG_PATHS=%q && export MISE_YES=1 && %s' \
+      "{{.Home}}" "{{.Home}}/.local/share/mise" "{{.Home}}/.config/mise" "$WORKSPACE" "$MISE_LOCK_ENV"
+    printf -v WORKSPACE_Q '%q' "$WORKSPACE"
     mkdir -p {{.Home}}/.config/mise
     echo "Installing tools from mise.toml..."
-    if ! run_as_user "$MISE_CMD && cd \"$WORKSPACE\" && mise install"; then
+    if ! run_as_user "$MISE_CMD && cd $WORKSPACE_Q && mise install"; then
       if [ -f "$WORKSPACE/mise.lock" ]; then
         echo "Error: mise install failed while installing the versions pinned in mise.lock." >&2
         echo "  If mise.toml changed since the lockfile was written, update it on the host" >&2
