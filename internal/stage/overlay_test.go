@@ -3,7 +3,9 @@ package stage
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -144,6 +146,12 @@ func TestCustomDockerfile_OverlayTagChangesWithInputs(t *testing.T) {
 }
 
 func TestCustomDockerfile_OverlayInstallsPtyLoggerForSessionLog(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("go toolchain not available")
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("cross-compiling embedded linux binaries on Windows CI is unsupported")
+	}
 	dc := &mockDockerClient{available: true, imageUser: "agent"}
 	img := runCustomDockerfile(t, dc, func(p *profile.Profile, _ string) {
 		p.Kubernetes = &profile.KubernetesConfig{SessionLog: true}
