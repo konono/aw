@@ -59,3 +59,15 @@ func assertGolden(t *testing.T, path string, got []byte) {
 		t.Errorf("%s differs from the rendered Dockerfile", path)
 	}
 }
+
+func TestOSSpecs_CoverAllOSTemplates(t *testing.T) {
+	names := profile.OSTemplateNames()
+	if len(names) != len(osSpecs) {
+		t.Errorf("osSpecs has %d entries, OSTemplateNames %d", len(osSpecs), len(names))
+	}
+	for _, name := range names {
+		if _, ok := osSpecs[profile.OSTemplate(name)]; !ok {
+			t.Errorf("no osSpec for %q", name)
+		}
+	}
+}

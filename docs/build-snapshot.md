@@ -342,7 +342,7 @@ aw save                    # fzf でコンテナを選択 → commit → .aw.yml
 
 ## イメージビルド（Dockerfile）
 
-デフォルトの OS（debian13）では `internal/image/embed/Dockerfile.debian13.tmpl` がベースイメージを定義しています。
+組み込みの Dockerfile は `internal/image/embed/Dockerfile.tmpl` の 1 本で、OS ごとのベースイメージとパッケージマネージャ（apt / dnf）は `internal/image/embed.go` の `osSpecs` で決まります。デフォルトの OS は debian13（`debian:trixie-slim`）です。
 
 ```
 debian:trixie-slim

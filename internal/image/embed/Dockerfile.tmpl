@@ -1,10 +1,14 @@
-FROM ubuntu:26.04
+FROM {{.BaseImage}}
 
-RUN apt-get update && \
+{{if .DNF}}RUN dnf install -y --allowerasing \
+      git curl ca-certificates wget openssh-clients sudo xz \
+      util-linux-core tar gzip findutils gawk && \
+    dnf clean all
+{{else}}RUN apt-get update && \
     apt-get install -y --no-install-recommends \
       git curl ca-certificates wget openssh-client sudo xz-utils gawk && \
     rm -rf /var/lib/apt/lists/*
-
+{{end}}
 RUN (getent passwd 1001 | cut -d: -f1 | xargs -r userdel) 2>/dev/null; \
     useradd -m -s /bin/bash -u 1001 -g 0 {{.User}} && \
     echo 'ALL ALL=(ALL) NOPASSWD:ALL' >> /etc/sudoers
@@ -21,14 +25,16 @@ ARG AW_PANECOM_VERSION=""
 ARG AW_EXTRA_PACKAGES=""
 COPY . /tmp/aw-build/
 RUN if [ -f /tmp/aw-build/ca-cert.pem ]; then \
-      cp /tmp/aw-build/ca-cert.pem /usr/local/share/ca-certificates/custom-ca.crt && \
-      update-ca-certificates; \
+      cp /tmp/aw-build/ca-cert.pem {{if .DNF}}/etc/pki/ca-trust/source/anchors{{else}}/usr/local/share/ca-certificates{{end}}/custom-ca.crt && \
+      {{if .DNF}}update-ca-trust{{else}}update-ca-certificates{{end}}; \
     fi && \
     if [ -n "$AW_EXTRA_PACKAGES" ]; then \
       set -- $AW_EXTRA_PACKAGES && \
-      apt-get update && apt-get install -y --no-install-recommends "$@" && \
+{{if .DNF}}      dnf install -y "$@" && \
+      dnf clean all; \
+{{else}}      apt-get update && apt-get install -y --no-install-recommends "$@" && \
       rm -rf /var/lib/apt/lists/*; \
-    fi && \
+{{end}}    fi && \
     if [ -n "$AW_GH_VERSION" ]; then \
       ARCH=$(uname -m); case $ARCH in aarch64) ARCH=arm64;; x86_64) ARCH=amd64;; *) echo "Unsupported architecture: $ARCH" >&2; exit 1;; esac && \
       curl -fsSL "https://github.com/cli/cli/releases/download/v${AW_GH_VERSION}/gh_${AW_GH_VERSION}_linux_${ARCH}.tar.gz" | tar xz -C /tmp && \
