@@ -1,6 +1,6 @@
 package version
 
 // x-release-please-start-version
-const Version = "7.1.1"
+const Version = "7.2.0"
 
 // x-release-please-end
