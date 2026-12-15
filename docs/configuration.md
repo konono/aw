@@ -350,6 +350,7 @@ profiles:
 組み込みのコンテナ OS テンプレート。有効な値:
 
 - `debian12`
+- `debian13`
 - `ubi9`
 - `ubi10`
 - `ubuntu2604`
@@ -625,6 +626,8 @@ aw build claude --build-arg GITHUB_TOKEN=$GITHUB_TOKEN
 - `shell`
 - `codex`
 - `opencode`
+- `cursor`
+- `debian13-shell`
 - `ubi9-shell`
 - `ubi10-shell`
 - `ubuntu2604-shell`

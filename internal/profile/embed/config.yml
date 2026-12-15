@@ -17,7 +17,7 @@ default: claude
 
 # ── Container settings ────────────────────────────────────────────────
 environment: container        # "host" or "container"
-os: debian12                  # "debian12", "ubi9", "ubi10", "ubuntu2604"
+os: debian12                  # "debian12", "debian13", "ubi9", "ubi10", "ubuntu2604"
 container_runtime: podman     # "docker" or "podman"
 # container_user: agent       # container user name (default: "agent")
 
@@ -62,6 +62,10 @@ profiles:
     launch: cursor
     # `aw auth login cursor` -> `agent login`
     # API key で使う場合は auth を省略し、env: CURSOR_API_KEY で認証
+
+  debian13-shell:
+    os: debian13
+    launch: shell
 
   ubi9-shell:
     os: ubi9

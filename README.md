@@ -59,6 +59,7 @@ Linux 向けの手順書を Mac で試したい、本番が RHEL 系なので UB
 
 ```bash
 aw shell              # Debian 12
+aw debian13-shell     # Debian 13
 aw ubi9-shell         # UBI 9
 aw ubi10-shell        # UBI 10
 aw ubuntu2604-shell   # Ubuntu 26.04
@@ -306,6 +307,7 @@ profiles:
 | `opencode` | OpenCode | Debian 12 |
 | `cursor` | Cursor CLI | Debian 12 |
 | `shell` | bash | Debian 12 |
+| `debian13-shell` | bash | Debian 13 |
 | `ubi9-shell` | bash | UBI 9 |
 | `ubi10-shell` | bash | UBI 10 |
 | `ubuntu2604-shell` | bash | Ubuntu 26.04 |

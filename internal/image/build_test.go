@@ -15,7 +15,7 @@ import (
 func TestAllOSTemplates_RenderValidDockerfiles(t *testing.T) {
 	cenv := containerenv.Default()
 	for _, os := range []profile.OSTemplate{
-		profile.OSDebian12, profile.OSUBI9, profile.OSUBI10, profile.OSUbuntu2604,
+		profile.OSDebian12, profile.OSDebian13, profile.OSUBI9, profile.OSUBI10, profile.OSUbuntu2604,
 	} {
 		t.Run(string(os), func(t *testing.T) {
 			df, err := RenderDockerfile(os, cenv)
@@ -42,6 +42,7 @@ func TestRenderDockerfile(t *testing.T) {
 		wantErr  bool
 	}{
 		{"debian12", profile.OSDebian12, "FROM debian:bookworm-slim", false},
+		{"debian13", profile.OSDebian13, "FROM debian:trixie-slim", false},
 		{"ubi9", profile.OSUBI9, "FROM registry.access.redhat.com/ubi9", false},
 		{"ubi10", profile.OSUBI10, "FROM registry.access.redhat.com/ubi10", false},
 		{"ubuntu2604", profile.OSUbuntu2604, "FROM ubuntu:26.04", false},
@@ -120,7 +121,7 @@ func TestEntrypoint(t *testing.T) {
 func TestRenderDockerfile_ContainsExtraPackagesArg(t *testing.T) {
 	cenv := containerenv.Default()
 	for _, tmplOS := range []profile.OSTemplate{
-		profile.OSDebian12, profile.OSUBI9, profile.OSUBI10, profile.OSUbuntu2604,
+		profile.OSDebian12, profile.OSDebian13, profile.OSUBI9, profile.OSUBI10, profile.OSUbuntu2604,
 	} {
 		{
 			t.Run(string(tmplOS), func(t *testing.T) {
@@ -286,6 +287,7 @@ func TestPrepareBuildContext_WithOS(t *testing.T) {
 		contains string
 	}{
 		{"debian12", profile.OSDebian12, "FROM debian:bookworm-slim"},
+		{"debian13", profile.OSDebian13, "FROM debian:trixie-slim"},
 		{"ubi9", profile.OSUBI9, "FROM registry.access.redhat.com/ubi9"},
 		{"ubi10", profile.OSUBI10, "FROM registry.access.redhat.com/ubi10"},
 		{"ubuntu2604", profile.OSUbuntu2604, "FROM ubuntu:26.04"},
@@ -399,6 +401,7 @@ func TestRenderDockerfile_GID0Pattern(t *testing.T) {
 	cenv := containerenv.Default()
 	for _, osTemplate := range []profile.OSTemplate{
 		profile.OSDebian12,
+		profile.OSDebian13,
 		profile.OSUBI9,
 		profile.OSUBI10,
 		profile.OSUbuntu2604,
@@ -429,6 +432,7 @@ func TestRenderDockerfile_GID0Pattern(t *testing.T) {
 func TestRenderDockerfile_SessionLog(t *testing.T) {
 	allOS := []profile.OSTemplate{
 		profile.OSDebian12,
+		profile.OSDebian13,
 		profile.OSUBI9,
 		profile.OSUBI10,
 		profile.OSUbuntu2604,
@@ -527,6 +531,7 @@ func TestRenderDockerfile_ToolInstallScript(t *testing.T) {
 	cenv := containerenv.Default()
 	for _, osTemplate := range []profile.OSTemplate{
 		profile.OSDebian12,
+		profile.OSDebian13,
 		profile.OSUBI9,
 		profile.OSUBI10,
 		profile.OSUbuntu2604,

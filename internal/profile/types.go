@@ -39,6 +39,7 @@ type OSTemplate string
 
 const (
 	OSDebian12   OSTemplate = "debian12"
+	OSDebian13   OSTemplate = "debian13"
 	OSUBI9       OSTemplate = "ubi9"
 	OSUBI10      OSTemplate = "ubi10"
 	OSUbuntu2604 OSTemplate = "ubuntu2604"
@@ -48,6 +49,7 @@ const (
 func OSTemplateNames() []string {
 	return []string{
 		string(OSDebian12),
+		string(OSDebian13),
 		string(OSUBI9),
 		string(OSUBI10),
 		string(OSUbuntu2604),

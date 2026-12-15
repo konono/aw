@@ -2,7 +2,7 @@
 # These profiles verify tool installation across all OS templates.
 
 profiles:
-  # ── apt mode (default): 4 OS × 4 tools + shell ──────────────────
+  # ── apt mode (default): 5 OS × 4 tools + shell ──────────────────
   test-debian12-shell:
     os: debian12
     launch: shell
@@ -17,6 +17,18 @@ profiles:
     launch: opencode
   test-debian12-cursor:
     os: debian12
+    launch: cursor
+  test-debian13-claude:
+    os: debian13
+    launch: claude
+  test-debian13-codex:
+    os: debian13
+    launch: codex
+  test-debian13-opencode:
+    os: debian13
+    launch: opencode
+  test-debian13-cursor:
+    os: debian13
     launch: cursor
   test-ubi9-claude:
     os: ubi9

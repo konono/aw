@@ -63,9 +63,9 @@ func validateBasicFields(p Profile) error {
 	}
 
 	switch p.OS {
-	case "", OSDebian12, OSUBI9, OSUBI10, OSUbuntu2604:
+	case "", OSDebian12, OSDebian13, OSUBI9, OSUBI10, OSUbuntu2604:
 	default:
-		return fmt.Errorf("unknown os: %q (must be \"debian12\", \"ubi9\", \"ubi10\", or \"ubuntu2604\")", p.OS)
+		return fmt.Errorf("unknown os: %q (must be \"debian12\", \"debian13\", \"ubi9\", \"ubi10\", or \"ubuntu2604\")", p.OS)
 	}
 
 	if p.OS != "" && p.Environment != EnvironmentContainer {
