@@ -1,0 +1,37 @@
+# aw 用カスタムイメージ（公式 aw イメージに追加分だけ足す）
+# ビルド: aw build {{.Profile}}
+# 詳細: https://github.com/konono/aw/blob/main/docs/custom-dockerfile.md
+#
+# 注意:
+# - ENTRYPOINT / CMD は変更しない（aw の起動処理が動かなくなる）
+# - Node / Python などのランタイムはここではなく mise.toml に書く
+# - CA 証明書や OS パッケージは .aw.yml の ca_cert / packages でも指定できる
+
+# バージョンなしのタグはリリースごとに更新される（取り込むには docker / podman pull）
+# 固定するなら例: {{.PinnedExample}}
+ARG AW_BASE_IMAGE={{.BaseImage}}
+FROM ${AW_BASE_IMAGE}
+
+USER root
+
+# OS パッケージ
+{{- if .DNF}}
+RUN dnf install -y \
+      jq \
+    && dnf clean all
+{{- else}}
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+      jq \
+    && rm -rf /var/lib/apt/lists/*
+{{- end}}
+
+# {{if .DNF}}dnf{{else}}apt{{end}} にない CLI をバイナリで入れる
+# RUN curl -fsSL https://example.com/tool-linux-amd64 -o /usr/local/bin/tool && \
+#     chmod +x /usr/local/bin/tool
+
+# ファイルを追加する（所有者 1001:0、グループ書き込み可にする）
+# COPY --chown=1001:0 my-tools/ /home/agent/my-tools/
+# RUN chmod -R g=u /home/agent/my-tools
+
+USER agent

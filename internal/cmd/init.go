@@ -9,8 +9,8 @@ import (
 	"github.com/konono/aw/v4/internal/profile"
 )
 
-// Run handles the init command.
-func (i *InitCmd) Run() error {
+// Run writes the built-in config (a bare "aw init").
+func (c *InitConfigCmd) Run(i *InitCmd) error {
 	configPath, err := globalConfigPath()
 	if err != nil {
 		return err

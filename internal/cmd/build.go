@@ -480,11 +480,25 @@ func printConfigSnippet(imageName, runtime, launch, tarPath string, snapshot boo
 // manages the toggle; aw save passes a value because the container it commits
 // has its tools installed already.
 func applyBuildResult(configPath, profileName, imageName string, skipMiseInstall *bool) error {
+	return updateProfileInConfig(configPath, profileName, func(root, targetProfile *yaml.Node) {
+		setYAMLMapValue(targetProfile, "image", imageName)
+		if skipMiseInstall != nil {
+			setMiseInstallToggle(root, targetProfile, *skipMiseInstall)
+		}
+		// Drop the key left behind by the removed devbox package manager.
+		removeYAMLMapKey(targetProfile, "skip_devbox_install")
+	})
+}
+
+// updateProfileInConfig rewrites the named profile in configPath through
+// edit, creating the file, the profiles map and the profile when missing.
+// edit receives the document root and the profile's mapping node.
+func updateProfileInConfig(configPath, profileName string, edit func(root, targetProfile *yaml.Node)) error {
 	data, err := os.ReadFile(configPath)
 	if err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("reading config file: %w", err)
 	}
-	// Writing image into the config changes its content hash, which would make
+	// Writing into the config changes its content hash, which would make
 	// the next run re-prompt for trust over a line aw itself just added. Carry
 	// the approval across the rewrite whenever there was nothing unvetted in
 	// the file to begin with; a file aw creates from scratch qualifies too,
@@ -534,12 +548,7 @@ func applyBuildResult(configPath, profileName, imageName string, skipMiseInstall
 		)
 	}
 
-	setYAMLMapValue(targetProfile, "image", imageName)
-	if skipMiseInstall != nil {
-		setMiseInstallToggle(root, targetProfile, *skipMiseInstall)
-	}
-	// Drop the key left behind by the removed devbox package manager.
-	removeYAMLMapKey(targetProfile, "skip_devbox_install")
+	edit(root, targetProfile)
 
 	var yamlBuf bytes.Buffer
 	enc := yaml.NewEncoder(&yamlBuf)

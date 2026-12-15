@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - 'internal/image/**'
+      - 'internal/cmd/initdockerfile*.go'
+      - 'internal/cmd/embed/Dockerfile.init.tmpl'
       - 'internal/containerenv/**'
       - 'internal/stage/**'
       - 'internal/toolinfo/**'
@@ -16,6 +18,8 @@ on:
   pull_request:
     paths:
       - 'internal/image/**'
+      - 'internal/cmd/initdockerfile*.go'
+      - 'internal/cmd/embed/Dockerfile.init.tmpl'
       - 'internal/containerenv/**'
       - 'internal/stage/**'
       - 'internal/toolinfo/**'
@@ -104,6 +108,22 @@ jobs:
         run: go test -v -tags integration -timeout ${{ matrix.timeout }} ./internal/image/ -run ${{ matrix.test_run }}
         env:
           CONTAINER_RUNTIME: ${{ matrix.runtime }}
+
+  custom-dockerfile:
+    runs-on: ubuntu-latest
+    name: custom-dockerfile (linux-amd64-docker)
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.25'
+      - name: Run custom Dockerfile tests
+        run: |
+          go test -v -tags integration -timeout 20m ./internal/image/ -run "TestIntegration_Overlay"
+          go test -v -tags integration -timeout 20m ./internal/cmd/ -run "TestIntegration_InitDockerfileBuilds"
+        env:
+          CONTAINER_RUNTIME: docker
 
   full-matrix:
     if: github.event_name == 'workflow_dispatch' && inputs.full_matrix

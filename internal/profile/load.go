@@ -37,7 +37,8 @@ func Load() (*Config, error) {
 // Security note: the returned Config may contain untrusted sensitive fields
 // (mounts, env, worktree hooks, etc.) because the project trust gate is skipped.
 // Callers must not use these fields to execute commands or modify the host.
-// Current callers (completion predictors) only read map keys (names).
+// Current callers: completion predictors read map keys (names), and
+// aw init dockerfile reads only whether a profile's image is set.
 func LoadQuiet() (*Config, error) {
 	return loadInternal(true)
 }
