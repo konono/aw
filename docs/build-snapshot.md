@@ -342,10 +342,10 @@ aw save                    # fzf でコンテナを選択 → commit → .aw.yml
 
 ## イメージビルド（Dockerfile）
 
-`internal/image/embed/Dockerfile.debian12.tmpl` がベースイメージを定義しています。
+デフォルトの OS（debian13）では `internal/image/embed/Dockerfile.debian13.tmpl` がベースイメージを定義しています。
 
 ```
-debian:bookworm-slim
+debian:trixie-slim
   ├── apt: git, curl, ca-certificates, wget, openssh-client, sudo, xz-utils
   ├── user: agent (sudo NOPASSWD for all UIDs)
   ├── AI ツール: curl ベースの install script でインストール（claude, codex 等）

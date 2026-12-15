@@ -274,7 +274,7 @@ func TestIntegration_ToolPerOS(t *testing.T) {
 	}
 }
 
-// TestIntegration_Smoke is a quick sanity check using a single debian12 image.
+// TestIntegration_Smoke is a quick sanity check using the default (debian13) image.
 // It verifies the pre-installed tool (claude) works and that standalone tools
 // can be installed at runtime.
 //
@@ -286,7 +286,7 @@ func TestIntegration_Smoke(t *testing.T) {
 	imageName := "aw-inttest-smoke"
 	t.Cleanup(func() { removeImage(runtime, imageName) })
 
-	buildDir, cleanup, err := PrepareBuildContext("", profile.OSDebian12, containerenv.Default())
+	buildDir, cleanup, err := PrepareBuildContext("", profile.OSDebian13, containerenv.Default())
 	if err != nil {
 		t.Fatalf("PrepareBuildContext: %v", err)
 	}
@@ -388,7 +388,7 @@ func TestIntegration_ContainerLaunchFlags(t *testing.T) {
 		t.Cleanup(func() { removeImage(runtime, imageName) })
 
 		t.Run(tool, func(t *testing.T) {
-			buildDir, cleanup, err := PrepareBuildContext("", profile.OSDebian12, containerenv.Default())
+			buildDir, cleanup, err := PrepareBuildContext("", profile.OSDebian13, containerenv.Default())
 			if err != nil {
 				t.Fatalf("PrepareBuildContext: %v", err)
 			}

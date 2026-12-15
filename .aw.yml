@@ -3,8 +3,8 @@
 
 profiles:
   # ── apt mode (default): 5 OS × 4 tools + shell ──────────────────
-  test-debian12-shell:
-    os: debian12
+  test-debian13-shell:
+    os: debian13
     launch: shell
   test-debian12-claude:
     os: debian12
@@ -73,10 +73,10 @@ profiles:
     mount_container_sock: true
     mount_gh: true
   claude-dev:
-    os: debian12
+    os: debian13
     launch: claude
   cursor-review:
-    os: debian12
+    os: debian13
     launch: cursor
   # ── Kubernetes manifest profiles ──────────────────────────────────
   k8s-claude:

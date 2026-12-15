@@ -200,9 +200,9 @@ func TestDefaultDockerfile(t *testing.T) {
 	if len(content) == 0 {
 		t.Error("DefaultDockerfile() returned empty content")
 	}
-	expected, _ := RenderDockerfile(profile.OSDebian12, containerenv.Default())
+	expected, _ := RenderDockerfile(profile.OSDebian13, containerenv.Default())
 	if string(content) != string(expected) {
-		t.Error("DefaultDockerfile() content does not match rendered debian12 dockerfile")
+		t.Error("DefaultDockerfile() content does not match rendered debian13 dockerfile")
 	}
 }
 

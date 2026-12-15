@@ -58,8 +58,8 @@ aw なら、とりあえずコンテナで試して、だめなら抜けるだ�
 Linux 向けの手順書を Mac で試したい、本番が RHEL 系なので UBI で動作を確かめたい。そういうときに VM を立てる必要はありません。
 
 ```bash
-aw shell              # Debian 12
-aw debian13-shell     # Debian 13
+aw shell              # Debian 13
+aw debian12-shell     # Debian 12
 aw ubi9-shell         # UBI 9
 aw ubi10-shell        # UBI 10
 aw ubuntu2604-shell   # Ubuntu 26.04
@@ -302,12 +302,12 @@ profiles:
 
 | プロファイル | ツール | OS |
 |-------------|--------|-----|
-| `claude`（デフォルト） | Claude Code | Debian 12 |
-| `codex` | Codex | Debian 12 |
-| `opencode` | OpenCode | Debian 12 |
-| `cursor` | Cursor CLI | Debian 12 |
-| `shell` | bash | Debian 12 |
-| `debian13-shell` | bash | Debian 13 |
+| `claude`（デフォルト） | Claude Code | Debian 13 |
+| `codex` | Codex | Debian 13 |
+| `opencode` | OpenCode | Debian 13 |
+| `cursor` | Cursor CLI | Debian 13 |
+| `shell` | bash | Debian 13 |
+| `debian12-shell` | bash | Debian 12 |
 | `ubi9-shell` | bash | UBI 9 |
 | `ubi10-shell` | bash | UBI 10 |
 | `ubuntu2604-shell` | bash | Ubuntu 26.04 |

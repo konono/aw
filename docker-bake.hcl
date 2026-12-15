@@ -10,7 +10,7 @@ variable "REGISTRY" {
 }
 
 variable "DEFAULT_OS" {
-  default = "debian12"
+  default = "debian13"
 }
 
 group "default" {

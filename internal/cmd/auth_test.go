@@ -40,8 +40,8 @@ func TestBuildToolAuthProfile_UsesDefaultDebianContainer(t *testing.T) {
 	if p.Launch != profile.LaunchClaude {
 		t.Errorf("Launch = %q, want %q", p.Launch, profile.LaunchClaude)
 	}
-	if p.OS != profile.OSDebian12 {
-		t.Errorf("OS = %q, want %q", p.OS, profile.OSDebian12)
+	if p.OS != profile.OSDebian13 {
+		t.Errorf("OS = %q, want %q", p.OS, profile.OSDebian13)
 	}
 	if p.ContainerRuntime != profile.ContainerRuntimeDocker {
 		t.Errorf("ContainerRuntime = %q, want %q", p.ContainerRuntime, profile.ContainerRuntimeDocker)

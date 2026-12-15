@@ -109,7 +109,7 @@ func resolveAuthTarget(cfg *profile.Config, target authTarget) (profile.Profile,
 func buildToolAuthProfile(cfg *profile.Config, tool string) (profile.Profile, string, error) {
 	p := profile.Profile{
 		Environment: profile.EnvironmentContainer,
-		OS:          profile.OSDebian12,
+		OS:          profile.OSDebian13,
 	}
 	if cfg != nil && cfg.Defaults.ContainerRuntime != "" {
 		p.ContainerRuntime = cfg.Defaults.ContainerRuntime

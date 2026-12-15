@@ -76,19 +76,19 @@ jobs:
             label: linux-amd64-docker
           - runner: ubuntu-latest
             runtime: podman
-            test_run: TestIntegration_E2E/debian12
+            test_run: TestIntegration_E2E/debian13
             timeout: 15m
             job_timeout: 25
             label: linux-amd64-podman
           - runner: ubuntu-24.04-arm
             runtime: docker
-            test_run: TestIntegration_E2E/debian12
+            test_run: TestIntegration_E2E/debian13
             timeout: 15m
             job_timeout: 25
             label: linux-arm64-docker
           - runner: ubuntu-24.04-arm
             runtime: podman
-            test_run: TestIntegration_E2E/debian12
+            test_run: TestIntegration_E2E/debian13
             timeout: 15m
             job_timeout: 25
             label: linux-arm64-podman
