@@ -162,8 +162,44 @@ if [ -d "$AW_HOME/.ssh-host" ]; then
   fi
   _aw_ssh_dir="/dev/shm/aw-ssh-$(id -u)"
   rm -rf "$_aw_ssh_dir"
+  # An early, friendlier error; the copy below is still checked.
+  _aw_ssh_need=$(du -sk "$AW_HOME/.ssh-host" 2>/dev/null | awk '{ print $1 }')
+  _aw_shm_free=$(df -Pk /dev/shm | awk 'NR == 2 { print $4 }')
+  if [ "${_aw_ssh_need:-0}" -ge "${_aw_shm_free:-0}" ]; then
+    aw_log "ERROR: /dev/shm has ${_aw_shm_free:-0} KiB free but the SSH keys need ${_aw_ssh_need:-0} KiB."
+    aw_log "Free up /dev/shm, raise the container's shm size, or use ssh_agent_forwarding."
+    exit 1
+  fi
   (umask 077 && mkdir -p "$_aw_ssh_dir")
-  cp -a "$AW_HOME/.ssh-host/." "$_aw_ssh_dir/" 2>/dev/null || true
+  # Host files and directories this user cannot read (a different owner UID
+  # under Docker, say) are skipped. Everything else must list and copy
+  # completely: a failure such as a full /dev/shm stops startup before ~/.ssh
+  # is touched. The listing goes to a file so find's exit status is checked.
+  _aw_ssh_list="$_aw_ssh_dir.list"
+  _aw_ssh_failed=""
+  if ! find "$AW_HOME/.ssh-host" -mindepth 1 \
+      \( -type d \( ! -readable -o ! -executable \) -print0 -prune \) -o -print0 > "$_aw_ssh_list"; then
+    _aw_ssh_failed="the list of files in .ssh-host"
+  fi
+  while [ -z "$_aw_ssh_failed" ] && IFS= read -r -d '' _aw_src; do
+    _aw_dst="$_aw_ssh_dir/${_aw_src#"$AW_HOME/.ssh-host/"}"
+    if [ -L "$_aw_src" ]; then
+      cp -P "$_aw_src" "$_aw_dst" || _aw_ssh_failed="${_aw_src#"$AW_HOME/"}"
+    elif [ -d "$_aw_src" ] && [ -r "$_aw_src" ] && [ -x "$_aw_src" ]; then
+      mkdir -p "$_aw_dst" || _aw_ssh_failed="${_aw_src#"$AW_HOME/"}"
+    elif [ -f "$_aw_src" ] && [ -r "$_aw_src" ]; then
+      cp --preserve=mode,timestamps "$_aw_src" "$_aw_dst" || _aw_ssh_failed="${_aw_src#"$AW_HOME/"}"
+    else
+      aw_log "Skipping ${_aw_src#"$AW_HOME/"}: not readable."
+    fi
+  done < "$_aw_ssh_list"
+  rm -f "$_aw_ssh_list"
+  if [ -n "$_aw_ssh_failed" ]; then
+    rm -rf "$_aw_ssh_dir"
+    aw_log "ERROR: could not copy $_aw_ssh_failed to /dev/shm."
+    aw_log "Free up /dev/shm, raise the container's shm size, or use ssh_agent_forwarding."
+    exit 1
+  fi
   # Replaces a real ~/.ssh too, including keys baked in by an older aw save.
   rm -rf "$AW_HOME/.ssh"
   ln -s "$_aw_ssh_dir" "$AW_HOME/.ssh"
