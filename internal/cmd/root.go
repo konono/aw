@@ -199,7 +199,9 @@ func buildStages(p profile.Profile) []pipeline.Stage {
 
 	// Stage 3: Docker setup (conditional)
 	if p.Environment == profile.EnvironmentContainer {
-		stages = append(stages, stage.NewDockerStage())
+		dockerStage := stage.NewDockerStage()
+		dockerStage.WarnStaleImage = true
+		stages = append(stages, dockerStage)
 	}
 
 	// Stage 4: Env loading (conditional — only for Docker, where custom env vars are needed)

@@ -32,6 +32,12 @@ type DockerStage struct {
 	DockerClient docker.Client
 	ConfigSyncer config.Syncer
 	MountBuilder mount.Builder
+
+	// WarnStaleImage enables the warning for a profile whose image: pins an
+	// official image older than aw. Only the launch pipeline sets it: aw build
+	// and aw auth reuse this stage, and warning there would point at the
+	// wrong fix or at a profile the user is not launching.
+	WarnStaleImage bool
 }
 
 // NewDockerStage creates a DockerStage with default implementations.
@@ -129,6 +135,11 @@ func (s *DockerStage) resolveImage(ctx context.Context, ec *pipeline.ExecutionCo
 			return "", err
 		}
 		if imageName != "" {
+			// Only the pinned image of the profile in ec is checked, so pins
+			// in other profiles never produce this warning.
+			if s.WarnStaleImage {
+				fmt.Fprint(os.Stderr, staleOfficialImageWarning(ec.ProfileName, imageName, version.Version))
+			}
 			return imageName, nil
 		}
 		// The pinned image is unusable. Fall through to the official

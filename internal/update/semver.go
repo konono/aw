@@ -49,3 +49,9 @@ func isNewer(latest, current string) (bool, error) {
 	}
 	return lPat > cPat, nil
 }
+
+// IsNewer reports whether version a is strictly newer than version b.
+// Both must be "X.Y.Z" with an optional leading "v".
+func IsNewer(a, b string) (bool, error) {
+	return isNewer(a, b)
+}
