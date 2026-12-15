@@ -20,6 +20,7 @@ import (
 
 var allOSTemplates = []profile.OSTemplate{
 	profile.OSDebian12,
+	profile.OSDebian13,
 	profile.OSUBI9,
 	profile.OSUBI10,
 	profile.OSUbuntu2604,

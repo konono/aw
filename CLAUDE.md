@@ -103,7 +103,7 @@ podman images | grep aw-container
 
 ## Test profiles
 
-`.aw.yml` in the project root defines 17 test profiles (4 OS × 4 tools, plus a debian12 shell profile) for `aw -- <cmd>` manual testing. See `aw profiles` for the full list.
+`.aw.yml` in the project root defines 21 test profiles (5 OS × 4 tools, plus a debian12 shell profile) for `aw -- <cmd>` manual testing. See `aw profiles` for the full list.
 
 # Architecture: Container Image
 

@@ -28,7 +28,7 @@ warn() { echo -e "  ${YELLOW}WARN${NC}: $1"; WARN=$((WARN + 1)); }
 section() { echo -e "\n${CYAN}=== $1 ===${NC}"; }
 
 TOOLS=(base claude codex opencode cursor)
-OSES=(debian12 ubuntu2604 ubi9 ubi10)
+OSES=(debian12 debian13 ubuntu2604 ubi9 ubi10)
 REGISTRY="ghcr.io/konono"
 
 # ── 引数解析 ──────────────────────────────────────────────────────

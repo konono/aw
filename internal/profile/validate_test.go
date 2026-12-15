@@ -128,6 +128,14 @@ func TestValidate(t *testing.T) {
 			},
 		},
 		{
+			name: "valid container + claude + os debian13",
+			profile: Profile{
+				Environment: EnvironmentContainer,
+				Launch:      LaunchClaude,
+				OS:          OSDebian13,
+			},
+		},
+		{
 			name: "valid container + claude + os ubuntu2604",
 			profile: Profile{
 				Environment: EnvironmentContainer,

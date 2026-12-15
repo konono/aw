@@ -24,6 +24,9 @@ var dockerfileUBI9Tmpl string
 //go:embed embed/Dockerfile.ubi10.tmpl
 var dockerfileUBI10Tmpl string
 
+//go:embed embed/Dockerfile.debian13.tmpl
+var dockerfileDebian13Tmpl string
+
 //go:embed embed/Dockerfile.ubuntu2604.tmpl
 var dockerfileUbuntu2604Tmpl string
 
@@ -44,6 +47,7 @@ var sockRelayFS embed.FS
 
 var dockerfileTmpls = map[profile.OSTemplate]string{
 	profile.OSDebian12:   dockerfileDebian12Tmpl,
+	profile.OSDebian13:   dockerfileDebian13Tmpl,
 	profile.OSUBI9:       dockerfileUBI9Tmpl,
 	profile.OSUBI10:      dockerfileUBI10Tmpl,
 	profile.OSUbuntu2604: dockerfileUbuntu2604Tmpl,

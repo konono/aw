@@ -21,7 +21,7 @@ target "image" {
   name       = "aw-${tool}-${os}"
   matrix = {
     tool = ["base", "claude", "codex", "opencode", "cursor"]
-    os   = ["debian12", "ubuntu2604", "ubi9", "ubi10"]
+    os   = ["debian12", "debian13", "ubuntu2604", "ubi9", "ubi10"]
   }
   platforms  = ["linux/amd64", "linux/arm64"]
   context    = "./build/${tool}-${os}"

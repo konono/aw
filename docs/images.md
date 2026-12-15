@@ -22,13 +22,14 @@ ghcr.io/konono/aw-<tool>:<version>-<os>
 
 # 例:
 ghcr.io/konono/aw-claude:3.5.0-debian12
+ghcr.io/konono/aw-claude:3.5.0-debian13
 ghcr.io/konono/aw-claude:3.5.0-ubi9
 ghcr.io/konono/aw-codex:3.5.0-ubuntu2604
 ghcr.io/konono/aw-cursor:3.5.0-ubi10
 ```
 
 ツール: `claude`, `codex`, `opencode`, `cursor`
-OS: `debian12`（デフォルト）, `ubuntu2604`, `ubi9`, `ubi10`
+OS: `debian12`（デフォルト）, `debian13`, `ubuntu2604`, `ubi9`, `ubi10`
 
 ### タグ体系
 
