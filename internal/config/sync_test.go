@@ -569,3 +569,53 @@ func TestSyncSettings_DanglingSymlinkIsSkipped(t *testing.T) {
 		t.Errorf("dangling symlink should be skipped, got err=%v", err)
 	}
 }
+
+func TestSyncCursorSettings_DoesNotCopyHostAuth(t *testing.T) {
+	cursorHome := t.TempDir()
+	stageDir := filepath.Join(t.TempDir(), "agent-workspace-cursor")
+
+	if err := os.WriteFile(filepath.Join(cursorHome, "auth.json"), []byte(`{"accessToken":"host"}`), 0600); err != nil {
+		t.Fatalf("writing source auth.json: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(cursorHome, "cli-config.json"), []byte(`{}`), 0644); err != nil {
+		t.Fatalf("writing source cli-config.json: %v", err)
+	}
+
+	if err := NewSyncer().SyncToolSettings(cursorHome, stageDir, CursorSyncSpec); err != nil {
+		t.Fatalf("SyncToolSettings() error: %v", err)
+	}
+
+	if _, err := os.Stat(filepath.Join(stageDir, "auth.json")); !os.IsNotExist(err) {
+		t.Errorf("host auth.json was copied into the stage (stat err = %v)", err)
+	}
+	if _, err := os.Stat(filepath.Join(stageDir, "cli-config.json")); err != nil {
+		t.Errorf("cli-config.json should still be synced: %v", err)
+	}
+}
+
+func TestSyncCursorSettings_KeepsExistingStageAuth(t *testing.T) {
+	cursorHome := t.TempDir()
+	stageDir := filepath.Join(t.TempDir(), "agent-workspace-cursor")
+
+	if err := os.WriteFile(filepath.Join(cursorHome, "auth.json"), []byte(`{"accessToken":"host"}`), 0600); err != nil {
+		t.Fatalf("writing source auth.json: %v", err)
+	}
+	if err := os.MkdirAll(stageDir, 0755); err != nil {
+		t.Fatalf("creating stage dir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(stageDir, "auth.json"), []byte(`{"accessToken":"stage"}`), 0600); err != nil {
+		t.Fatalf("writing stage auth.json: %v", err)
+	}
+
+	if err := NewSyncer().SyncToolSettings(cursorHome, stageDir, CursorSyncSpec); err != nil {
+		t.Fatalf("SyncToolSettings() error: %v", err)
+	}
+
+	content, err := os.ReadFile(filepath.Join(stageDir, "auth.json"))
+	if err != nil {
+		t.Fatalf("reading stage auth.json: %v", err)
+	}
+	if string(content) != `{"accessToken":"stage"}` {
+		t.Errorf("auth.json = %q, want the in-container login preserved", string(content))
+	}
+}

@@ -43,7 +43,7 @@ func Generate(opts Options) ([]Resource, error) {
 	if k != nil && k.SessionLog {
 		cenv.SessionLog = true
 	}
-	sc, inMemoryFiles := effectiveSecretsConfig(opts.Profile, opts.HomeDir)
+	sc := effectiveSecretsConfig(opts.Profile, opts.HomeDir)
 
 	labels := standardLabels(name, opts.ProfileName, tool, string(mode))
 	if k != nil && len(k.PodLabels) > 0 {
@@ -103,7 +103,7 @@ func Generate(opts Options) ([]Resource, error) {
 	}
 	resources = append(resources, envSecret)
 
-	fileSecretData := collectFileSecrets(sc, opts.HomeDir, inMemoryFiles)
+	fileSecretData := collectFileSecrets(sc, opts.HomeDir)
 	fileSecret, err := renderFileSecretFromData(name, namespace, fileSecretData)
 	if err != nil {
 		return nil, fmt.Errorf("rendering file secret: %w", err)

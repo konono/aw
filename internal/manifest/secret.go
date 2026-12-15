@@ -133,7 +133,7 @@ func collectEnvSecrets(sc *profile.SecretsConfig, p profile.Profile) map[string]
 	return result
 }
 
-func collectFileSecrets(sc *profile.SecretsConfig, homeDir string, inMemoryFiles map[string][]byte) map[string]string {
+func collectFileSecrets(sc *profile.SecretsConfig, homeDir string) map[string]string {
 	if sc == nil || len(sc.Files) == 0 {
 		return nil
 	}
@@ -141,10 +141,6 @@ func collectFileSecrets(sc *profile.SecretsConfig, homeDir string, inMemoryFiles
 	result := make(map[string]string)
 	for _, f := range sc.Files {
 		key := secretKeyForFile(f)
-		if mem, ok := inMemoryFiles[f.MountPath]; ok {
-			result[key] = string(mem)
-			continue
-		}
 		src := pathutil.ExpandTilde(f.Source, homeDir)
 		data, err := os.ReadFile(src)
 		if err != nil {
@@ -223,37 +219,19 @@ type volumeMount struct {
 	readOnly  bool
 }
 
-type toolAuthResult struct {
-	path    string // file path containing auth data (empty when inMemory is set)
-	inMemory []byte // in-memory auth data (avoids temp file for Keychain data)
-}
-
-// detectToolAuth tries to find auth credentials for the given tool.
-// For cursor: macOS Keychain → ~/.config/cursor/auth.json file fallback.
-// For codex: ~/.codex/auth.json.
-// Returns nil if no auth found. Keychain data is returned in-memory to avoid
-// leaking credentials to temp files.
-func detectToolAuth(tool, homeDir string) *toolAuthResult {
-	switch tool {
-	case "cursor":
-		if data := cursorAuthFromKeychain(); data != nil {
-			return &toolAuthResult{inMemory: data}
-		}
-		path := filepath.Join(homeDir, ".config", "cursor", "auth.json")
-		if _, err := os.Stat(path); err == nil {
-			return &toolAuthResult{path: path}
-		}
-	case "codex":
+// detectToolAuthFile returns the host auth file to mount for the given tool,
+// or "" if none is found. Only codex has a file-based auth store that aw
+// picks up automatically. Cursor stores its tokens in the macOS Keychain;
+// aw never reads another application's Keychain items, so Cursor needs
+// CURSOR_API_KEY or an explicit kubernetes.secrets entry.
+func detectToolAuthFile(tool, homeDir string) string {
+	if tool == "codex" {
 		path := filepath.Join(homeDir, ".codex", "auth.json")
 		if _, err := os.Stat(path); err == nil {
-			return &toolAuthResult{path: path}
+			return path
 		}
 	}
-	return nil
-}
-
-func cursorAuthFromKeychain() []byte {
-	return stage.CursorAuthFromKeychain()
+	return ""
 }
 
 // HasSecretFiles returns true if the secrets config has files to mount.
@@ -261,16 +239,16 @@ func HasSecretFiles(sc *profile.SecretsConfig) bool {
 	return sc != nil && len(sc.Files) > 0
 }
 
-// effectiveSecretsConfig returns the secrets config and any in-memory file data
-// (e.g. from Keychain). Falls back to auto-detection when no explicit config is provided.
-func effectiveSecretsConfig(p profile.Profile, homeDir string) (*profile.SecretsConfig, map[string][]byte) {
+// effectiveSecretsConfig returns the secrets config. Falls back to
+// auto-detection when no explicit config is provided.
+func effectiveSecretsConfig(p profile.Profile, homeDir string) *profile.SecretsConfig {
 	if p.Kubernetes != nil && p.Kubernetes.Secrets != nil {
-		return p.Kubernetes.Secrets, nil
+		return p.Kubernetes.Secrets
 	}
 	return autoDetectSecrets(p, homeDir)
 }
 
-func autoDetectSecrets(p profile.Profile, homeDir string) (*profile.SecretsConfig, map[string][]byte) {
+func autoDetectSecrets(p profile.Profile, homeDir string) *profile.SecretsConfig {
 	var envVars []string
 	var files []profile.SecretFile
 
@@ -282,6 +260,7 @@ func autoDetectSecrets(p profile.Profile, homeDir string) (*profile.SecretsConfi
 		"AWS_REGION", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY",
 		"AWS_SESSION_TOKEN", "ANTHROPIC_BEDROCK_MODEL_ID",
 		"OPENAI_API_KEY", "OPENAI_ORG_ID",
+		"CURSOR_API_KEY",
 	}
 	for _, v := range knownEnvVars {
 		if os.Getenv(v) != "" {
@@ -300,25 +279,15 @@ func autoDetectSecrets(p profile.Profile, homeDir string) (*profile.SecretsConfi
 
 	tool := p.EffectiveTool()
 	cenv := containerenv.FromUser(p.EffectiveContainerUser())
-	var inMemoryFiles map[string][]byte
-	if authData := detectToolAuth(tool, homeDir); authData != nil {
-		mountPath := cenv.ToolDir(tool) + "/auth.json"
-		if authData.inMemory != nil {
-			inMemoryFiles = map[string][]byte{mountPath: authData.inMemory}
-			files = append(files, profile.SecretFile{
-				Source:    "(keychain)",
-				MountPath: mountPath,
-			})
-		} else {
-			files = append(files, profile.SecretFile{
-				Source:    authData.path,
-				MountPath: mountPath,
-			})
-		}
+	if path := detectToolAuthFile(tool, homeDir); path != "" {
+		files = append(files, profile.SecretFile{
+			Source:    path,
+			MountPath: cenv.ToolDir(tool) + "/auth.json",
+		})
 	}
 
 	if len(envVars) == 0 && len(files) == 0 {
-		return nil, nil
+		return nil
 	}
-	return &profile.SecretsConfig{Env: envVars, Files: files}, inMemoryFiles
+	return &profile.SecretsConfig{Env: envVars, Files: files}
 }
