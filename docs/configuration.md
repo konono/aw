@@ -255,6 +255,7 @@ profiles:
 - `timeout` — reaper のタスク実行タイムアウト（秒）。デフォルト `60`、最大 `3600`
 - `keep-container` — `true` の場合、コンテナ終了後も削除せず保持（デバッグ用）。デフォルト `false`
 - `report-retention` — 保持するレポート件数。デフォルト `10`、最大 `100`
+- `collect-logs` — コンテナ終了時に診断情報（`logs`、`inspect` の出力など）を `~/.config/aw/reaper/dumps/` に保存するか。`on_failure`（デフォルト。終了コードが 0 以外のとき）/ `always` / `never`。`inspect` の出力にはコンテナの環境変数（プロファイルの `env` の値を含む）が入るため、扱いに注意してください
 
 ```yaml
 profiles:
@@ -623,6 +624,30 @@ aw build claude --build-arg GITHUB_TOKEN=$GITHUB_TOKEN
 ```
 
 > **Note:** `build_env` および `--build-arg` のキーに `AW_` プレフィックスは使用できません（内部ビルド引数と衝突するため）。
+
+### `ca_cert`（任意）
+
+イメージに登録する CA 証明書（PEM）のパス。社内プロキシなどで TLS を検査する環境向けです。`~` はホームディレクトリに展開され、相対パスは aw を実行したディレクトリからの相対になります（絶対パスか `~` の利用を推奨）。`environment: container` の場合のみ有効。トップレベルに書くと全プロファイルの既定値になります。
+
+```yaml
+ca_cert: ~/certs/corp-ca.pem      # 全プロファイル共通
+
+profiles:
+  claude:
+    environment: container
+    launch: claude
+    ca_cert: ~/certs/team-ca.pem  # プロファイル単位で上書き
+```
+
+どこで登録されるかはイメージの決まり方によって変わります:
+
+- `image` も `dockerfile` も無い場合: 公式イメージは使わず組み込みテンプレートからビルドし、AI ツールのインストール前に `update-ca-certificates`（Debian / Ubuntu）または `update-ca-trust`（UBI）で登録します。証明書の内容はイメージのハッシュに含まれるため、ファイルを差し替えると次回起動時に再ビルドされます。
+- `image` が無く `dockerfile` がある場合: Dockerfile をビルドしたあと、その上に重ねるレイヤーで登録します（[`dockerfile`](#dockerfile任意) 参照）。Dockerfile 自身のビルド中（ベースでのツールのインストールなど）に CA が必要なら、Dockerfile 側で設定してください。
+- `image` がある場合（通常起動）: `dockerfile` があってもそのイメージがそのまま使われ、`ca_cert` によるビルドは行われません。CA が必要ならイメージ自体に含めてください。`aw build` では `image` を無視してビルドするため、上の 2 つのどちらかになります。
+
+### `image_pull_policy`（任意）
+
+公式イメージの取得方法。`auto`（デフォルト）/ `always` / `never` / `build`。`environment: container` の場合のみ有効です。各値の動作は[プレビルドイメージ](images.md#image_pull_policy)を参照してください。
 
 ## 組み込みスターター設定
 

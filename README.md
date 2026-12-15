@@ -488,6 +488,7 @@ systemd のユーザーセッションがないため、`crun` が cgroup を作
 | [プレビルドイメージ](docs/images.md) | 公式イメージのタグと pull の挙動 |
 | [カスタム Dockerfile](docs/custom-dockerfile.md) | 独自イメージの作り方 |
 | [DooD](docs/dood.md) | コンテナ内から docker-compose を使う |
+| [コンテナ権限](docs/permissions.md) | UID/GID の扱いと bind mount 上のファイル所有者 |
 | [v4 → v5 移行ガイド](docs/migration-v5.md) | v5 で変わった設定の移行 |
 
 ## アンインストール

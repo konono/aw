@@ -55,13 +55,24 @@ go test -v -tags integration -timeout 30m ./internal/image/ -run TestIntegration
 go test -v -tags integration -timeout 30m ./internal/image/ -run TestIntegration_ToolPerOS/ubi9
 ```
 
-### Entrypoint changes (`internal/image/embed/entrypoint.sh.tmpl`)
+### Entrypoint changes (`internal/image/embed/entrypoint.sh`, `aw-init.sh`, `aw-deps.sh`)
 
 Unit tests + integration E2E (entrypoint is exercised via `runContainerCommand`):
 
 ```bash
 go test ./...
 go test -v -tags integration -timeout 30m ./internal/image/ -run TestIntegration_E2E/debian13
+```
+
+### Custom Dockerfile overlay or `aw init dockerfile` changes
+
+Overlay: `internal/image/embed/Dockerfile.overlay.tmpl`, `image.PrepareOverlayContext`, `internal/stage/container_build.go`.
+`aw init dockerfile`: `internal/cmd/initdockerfile*.go`, `internal/cmd/embed/Dockerfile.init.tmpl`.
+
+```bash
+go test ./...
+go test -v -tags integration -timeout 20m ./internal/image/ -run TestIntegration_Overlay
+go test -v -tags integration -timeout 20m ./internal/cmd/ -run TestIntegration_InitDockerfileBuilds
 ```
 
 ### New tool addition
@@ -109,8 +120,11 @@ podman images | grep aw-container
 
 AI tools are installed via standalone installers (curl-based install scripts),
 giving a ~400 MB image. Templates live in `internal/image/embed/`:
-`Dockerfile.<os>.tmpl` + `entrypoint.sh`, rendered by `embed.go` via
-`RenderDockerfile(os, cenv)`.
+`Dockerfile.<os>.tmpl`, rendered by `embed.go` via `RenderDockerfile(os, cenv)`,
+plus the runtime scripts `entrypoint.sh`, `aw-init.sh` and `aw-deps.sh`, which
+are embedded as static files and copied into the image.
+`Dockerfile.overlay.tmpl` layers profile settings (`ca_cert`, `packages`,
+`kubernetes.session_log`) on top of a custom Dockerfile image.
 
 # Release Rules
 
@@ -120,5 +134,5 @@ giving a ~400 MB image. Templates live in `internal/image/embed/`:
   - `feat!:` or `BREAKING CHANGE` footer → major version bump
   - `chore:`, `refactor:`, `docs:`, `test:`, `ci:` → no version bump
 - All changes to main require a PR with squash merge (PR title = Conventional Commit message)
-- CI must pass: Go tests (1.25/1.26) + commitlint
+- CI must pass: Go tests (ubuntu/windows × Go 1.25/1.26, incl. compiling the integration tests), golangci-lint, commitlint, and — when image-related paths change — the integration workflow (smoke, E2E, overlay)
 - Releases are automated: release-please creates a Release PR → merge it → GoReleaser builds binaries
