@@ -48,7 +48,7 @@ func (m *ManifestCmd) Run() error {
 	imageName := m.Image
 	if imageName == "" {
 		var err error
-		imageName, err = resolveImageName(p)
+		imageName, err = resolveImageName(m.ProfileName, p)
 		if err != nil {
 			return err
 		}
@@ -100,25 +100,57 @@ func (m *ManifestCmd) Run() error {
 	return err
 }
 
-func resolveImageName(p profile.Profile) (string, error) {
+func resolveImageName(profileName string, p profile.Profile) (string, error) {
 	if p.Image != "" {
 		return p.Image, nil
 	}
 
+	// Settings that a local launch bakes into a locally built image. The
+	// cluster cannot pull that image, and the official image lacks them, so
+	// falling back to it would silently drop them.
+	if settings := customImageSettings(p); len(settings) > 0 {
+		return "", fmt.Errorf("%s requires a custom image, but no image is set.\n"+
+			"  The official image does not include these settings.\n"+
+			"  Run 'aw build %s --push --registry <registry>' first, or set 'image:' in the profile or use '--image'",
+			strings.Join(settings, ", "), profileName)
+	}
+
 	tool := toolinfo.ImageTool(p.EffectiveTool())
 	official := stage.OfficialImageName(tool, p.EffectiveOS())
-
-	if p.Kubernetes != nil && p.Kubernetes.SessionLog {
-		return "", fmt.Errorf("session_log is enabled but no custom image is set.\n" +
-			"  The official image does not include pty-logger.\n" +
-			"  Run 'aw build --no-cache' first, then set 'image:' in the profile or use '--image'")
-	}
 
 	if p.Kubernetes != nil && p.Kubernetes.Registry != "" {
 		return replaceImageRegistry(official, p.Kubernetes.Registry), nil
 	}
 
 	return official, nil
+}
+
+// customImageSettings lists, in a fixed order, the profile settings that the
+// official image does not carry into a Deployment: everything that makes a
+// local launch build its own image (see stage.HasImageCustomizations), plus
+// packages. A local launch installs packages at startup, but the Deployment
+// has no such step, so they too need an image that already contains them.
+func customImageSettings(p profile.Profile) []string {
+	var settings []string
+	if p.Dockerfile != "" {
+		settings = append(settings, "dockerfile")
+	}
+	if p.CACert != "" {
+		settings = append(settings, "ca_cert")
+	}
+	if p.ContainerUser != "" && p.ContainerUser != "agent" {
+		settings = append(settings, "container_user")
+	}
+	if len(p.BuildEnv) > 0 {
+		settings = append(settings, "build_env")
+	}
+	if len(p.Packages) > 0 {
+		settings = append(settings, "packages")
+	}
+	if p.Kubernetes != nil && p.Kubernetes.SessionLog {
+		settings = append(settings, "kubernetes.session_log")
+	}
+	return settings
 }
 
 // replaceImageRegistry replaces the registry prefix of an image reference.
