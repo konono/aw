@@ -151,12 +151,32 @@ fi
 aw_log "Setting up SSH..."
 if [ -d "$AW_HOME/.ssh-host" ]; then
   echo "Configuring SSH keys..."
-  cp -a "$AW_HOME/.ssh-host" "$AW_HOME/.ssh" 2>/dev/null || true
-  chmod 700 "$AW_HOME/.ssh"
+  # The host keys are copied so ssh accepts their permissions. The copy lives
+  # on /dev/shm, which must be a tmpfs mount: docker/podman commit leave
+  # mounts out, so `aw save` never bakes private keys into an image. Without
+  # it the keys are not copied at all.
+  if [ "$(awk '$2 == "/dev/shm" { t = $3 } END { print t }' /proc/mounts 2>/dev/null)" != "tmpfs" ] || [ ! -w /dev/shm ]; then
+    aw_log "ERROR: mount_ssh needs /dev/shm as a writable tmpfs mount so the SSH keys stay out of the image."
+    aw_log "Use ssh_agent_forwarding instead, or run the container with its default /dev/shm."
+    exit 1
+  fi
+  _aw_ssh_dir="/dev/shm/aw-ssh-$(id -u)"
+  rm -rf "$_aw_ssh_dir"
+  (umask 077 && mkdir -p "$_aw_ssh_dir")
+  cp -a "$AW_HOME/.ssh-host/." "$_aw_ssh_dir/" 2>/dev/null || true
+  # Replaces a real ~/.ssh too, including keys baked in by an older aw save.
+  rm -rf "$AW_HOME/.ssh"
+  ln -s "$_aw_ssh_dir" "$AW_HOME/.ssh"
+  chmod 700 "$AW_HOME/.ssh/"
   chmod 600 "$AW_HOME/.ssh/"* 2>/dev/null || true
   chmod 644 "$AW_HOME/.ssh/"*.pub 2>/dev/null || true
   chmod 644 "$AW_HOME/.ssh/known_hosts" 2>/dev/null || true
   chmod 644 "$AW_HOME/.ssh/config" 2>/dev/null || true
+fi
+
+# A saved image may carry the ~/.ssh link without its /dev/shm target.
+if [ -L "$AW_HOME/.ssh" ] && [ ! -e "$AW_HOME/.ssh" ]; then
+  rm -f "$AW_HOME/.ssh"
 fi
 
 if [ -n "$SSH_AUTH_SOCK" ] && [ ! -d "$AW_HOME/.ssh" ]; then
