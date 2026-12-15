@@ -6,8 +6,10 @@ import (
 	"strings"
 	"testing"
 
+	awauth "github.com/konono/aw/v4/internal/auth"
 	"github.com/konono/aw/v4/internal/pipeline"
 	"github.com/konono/aw/v4/internal/profile"
+	"github.com/konono/aw/v4/internal/stage"
 )
 
 func TestBuildStages_DockerClaude(t *testing.T) {
@@ -211,5 +213,32 @@ func TestRunCmd_RejectsReservedSelectedProfile(t *testing.T) {
 	err := (&RunCmd{NoRecord: true}).Run(&PassthroughCmd{})
 	if err == nil || !strings.Contains(err.Error(), "conflicts with aw subcommand") {
 		t.Fatalf("Run() error = %v, want a subcommand name conflict", err)
+	}
+}
+
+// The stale official image warning belongs to launches only: aw build and
+// aw auth reuse DockerStage and must not print it.
+func TestBuildStages_EnablesStaleImageWarningOnlyForLaunch(t *testing.T) {
+	p := profile.Profile{Environment: profile.EnvironmentContainer, Launch: profile.LaunchClaude}
+
+	findDocker := func(stages []pipeline.Stage) *stage.DockerStage {
+		for _, s := range stages {
+			if ds, ok := s.(*stage.DockerStage); ok {
+				return ds
+			}
+		}
+		return nil
+	}
+
+	launch := findDocker(buildStages(p))
+	if launch == nil || !launch.WarnStaleImage {
+		t.Errorf("launch DockerStage = %+v, want WarnStaleImage enabled", launch)
+	}
+	auth := findDocker(buildAuthStages(p, awauth.ActionLogin))
+	if auth == nil || auth.WarnStaleImage {
+		t.Errorf("auth DockerStage = %+v, want WarnStaleImage disabled", auth)
+	}
+	if stage.NewDockerStage().WarnStaleImage {
+		t.Error("NewDockerStage() (used by aw build) should not enable WarnStaleImage")
 	}
 }

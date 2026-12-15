@@ -375,6 +375,8 @@ profiles:
 
 `aw build` でビルド結果を `image` に書き戻せます。
 
+`image` に公式イメージのバージョン付きタグ（例: `ghcr.io/konono/aw-claude:6.0.1-debian12`）を書くと、aw を更新してもそのイメージのまま起動します。そのバージョンが aw 本体より古い場合は、起動時に警告が出ます。対象は起動するプロファイルの `image` だけで、`aw-build:...` などの独自イメージ、ほかのレジストリのイメージ、`latest` のようなバージョンなしのタグでは警告しません。aw のバージョンに合った公式イメージを使うには、`image` の行を消してください。
+
 ### `dockerfile`（任意）
 
 カスタム Dockerfile のパス。git ルートからの相対パス（絶対パスも可）。`environment: container` の場合のみ有効。`os` と排他的です。`image` と併用可能（`aw run` は `image` を使い、`aw build` は `dockerfile` でビルド）。
