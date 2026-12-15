@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"maps"
 
 	awauth "github.com/konono/aw/v4/internal/auth"
 	"github.com/konono/aw/v4/internal/pipeline"
@@ -106,13 +107,35 @@ func resolveAuthTarget(cfg *profile.Config, target authTarget) (profile.Profile,
 	}
 }
 
+// buildToolAuthProfile builds the minimal profile `aw auth <tool>` runs. A
+// profile of the same name is not used (that is what --profile is for), and
+// neither are env, mounts or host features from the defaults. What the
+// defaults say about the image is kept, so the login runs in the image the
+// user's profiles use: the OS, runtime and user, and for a corporate proxy
+// the CA certificate and build env, or an image or Dockerfile of their own
+// with its pull policy. Packages are left out: logging in needs none.
+//
+// cfg comes from profile.Load, whose defaults hold only what the user has
+// approved; project defaults still awaiting trust are not applied here.
 func buildToolAuthProfile(cfg *profile.Config, tool string) (profile.Profile, string, error) {
 	p := profile.Profile{
 		Environment: profile.EnvironmentContainer,
 		OS:          profile.OSDebian13,
 	}
-	if cfg != nil && cfg.Defaults.ContainerRuntime != "" {
-		p.ContainerRuntime = cfg.Defaults.ContainerRuntime
+	if cfg != nil {
+		d := cfg.Defaults
+		// Merged the way profiles inherit defaults, so an image or Dockerfile
+		// replaces the OS rather than conflicting with it.
+		p = profile.MergeProfile(p, profile.Profile{
+			OS:               d.OS,
+			Image:            d.Image,
+			Dockerfile:       d.Dockerfile,
+			ImagePullPolicy:  d.ImagePullPolicy,
+			ContainerRuntime: d.ContainerRuntime,
+			ContainerUser:    d.ContainerUser,
+			CACert:           d.CACert,
+			BuildEnv:         maps.Clone(d.BuildEnv),
+		})
 	}
 
 	switch tool {
