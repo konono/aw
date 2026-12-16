@@ -6,6 +6,8 @@ on:
     paths:
       - 'internal/image/**'
       - 'internal/cmd/initdockerfile*.go'
+      - 'internal/cmd/save*.go'
+      - 'internal/docker/**'
       - 'internal/cmd/embed/Dockerfile.init.tmpl'
       - 'internal/containerenv/**'
       - 'internal/stage/**'
@@ -19,6 +21,8 @@ on:
     paths:
       - 'internal/image/**'
       - 'internal/cmd/initdockerfile*.go'
+      - 'internal/cmd/save*.go'
+      - 'internal/docker/**'
       - 'internal/cmd/embed/Dockerfile.init.tmpl'
       - 'internal/containerenv/**'
       - 'internal/stage/**'
@@ -64,6 +68,10 @@ jobs:
           go-version: '1.25'
       - name: Run smoke tests
         run: go test -v -tags integration -timeout 10m ./internal/image/ -run "TestIntegration_Smoke|TestIntegration_ContainerLaunchFlags|TestIntegration_CommitRestoresImageEnv"
+        env:
+          CONTAINER_RUNTIME: ${{ matrix.runtime }}
+      - name: Run aw save test
+        run: go test -v -tags integration -timeout 10m ./internal/cmd/ -run "TestIntegration_SaveRuntimeEnv"
         env:
           CONTAINER_RUNTIME: ${{ matrix.runtime }}
 

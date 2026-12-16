@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1210,9 +1211,11 @@ type snapshotClient struct {
 	envErr    error
 	changes   [][]string
 	removed   []string
+	runs      []docker.RunConfig
 }
 
-func (s *snapshotClient) RunOneShot(_ context.Context, _ docker.RunConfig) (string, error) {
+func (s *snapshotClient) RunOneShot(_ context.Context, rc docker.RunConfig) (string, error) {
+	s.runs = append(s.runs, rc)
 	return "aw-snapshot-test", nil
 }
 
@@ -1282,5 +1285,36 @@ func TestRunSnapshot_CommitEnvFailureAborts(t *testing.T) {
 				t.Errorf("the snapshot container should be removed, got %v", client.removed)
 			}
 		})
+	}
+}
+
+// The snapshot container's config ends up in container_config on Docker's
+// classic image store, which aw save confirms but aw build does not. That
+// holds only while the snapshot container gets no profile env: just the
+// include destinations.
+func TestRunSnapshot_PassesOnlyIncludeDestinations(t *testing.T) {
+	src := filepath.Join(t.TempDir(), "file.txt")
+	if err := os.WriteFile(src, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	p := profile.Profile{Env: map[string]string{"API_KEY": secretMarker}}
+	ec := &pipeline.ExecutionContext{
+		OrigWorkDir: t.TempDir(),
+		DockerImage: "base:1",
+		Profile:     p,
+		EnvVars:     map[string]string{"API_KEY": secretMarker},
+	}
+	includes := []profile.BuildInclude{{Src: src, Dst: "~/file.txt"}}
+	client := &snapshotClient{}
+	if err := runSnapshot(client, ec, p, includes, map[string]string{"BUILD_VAR": "b"}, containerenv.Default(), "aw-build:test"); err != nil {
+		t.Fatal(err)
+	}
+	if len(client.runs) != 1 {
+		t.Fatalf("expected one snapshot run, got %d", len(client.runs))
+	}
+	got := client.runs[0].EnvVars
+	want := map[string]string{"AW_INCLUDE_0_DST": "~/file.txt"}
+	if !maps.Equal(got, want) {
+		t.Errorf("snapshot env = %v, want %v", got, want)
 	}
 }

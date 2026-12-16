@@ -97,3 +97,46 @@ func TestEnvChange(t *testing.T) {
 		}
 	}
 }
+
+func TestParseContainerdImageStore(t *testing.T) {
+	tests := []struct {
+		name    string
+		out     string
+		want    bool
+		wantErr bool
+	}{
+		// Docker 29.4.2 (CI amd64 runner)
+		{"containerd", `[["driver-type","io.containerd.snapshotter.v1"]]` + "\n", true, false},
+		// Docker 28.0.4 overlay2 (CI arm64 runner)
+		{"classic", `[["Backing Filesystem","extfs"],["Supports d_type","true"],["Using metacopy","false"],["Native Overlay Diff","false"],["userxattr","false"]]`, false, false},
+		{"empty", `[]`, false, false},
+		{"null", `null`, false, false},
+		{"other driver-type", `[["driver-type","something.else"]]`, false, false},
+		{"not json", `overlay2`, false, true},
+		{"wrong shape", `{"driver-type":"io.containerd.snapshotter.v1"}`, false, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := ParseContainerdImageStore([]byte(tt.out))
+			if (err != nil) != tt.wantErr || got != tt.want {
+				t.Errorf("got %v, %v; want %v, error %v", got, err, tt.want, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestRuntimeEnvNames(t *testing.T) {
+	got, err := RuntimeEnvNames(CommitEnv{
+		Container: []string{"PATH=/usr/bin", "OVER=run", "NEW=x", "SAME=1"},
+		Image:     []string{"PATH=/usr/bin", "OVER=img", "SAME=1", "GONE=1"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"NEW", "OVER"}; !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+	if _, err := RuntimeEnvNames(CommitEnv{Container: []string{"=SECRET"}}); err == nil || strings.Contains(err.Error(), "SECRET") {
+		t.Errorf("malformed entry: err = %v", err)
+	}
+}

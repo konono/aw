@@ -99,26 +99,54 @@ func TestIntegration_CommitRestoresImageEnv(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if bytes.Contains(data, []byte(marker)) {
-		t.Errorf("runtime value in the saved image archive: %s", markerLocations(t, archive, marker))
+	if !bytes.Contains(data, []byte(marker)) {
+		return
 	}
+	locations := markerLocations(t, archive, marker)
+	// Docker's classic image store records the container's original config
+	// in container_config, out of reach of commit changes; aw save asks
+	// before committing there (TestIntegration_SaveRuntimeEnv). Anywhere
+	// else, or on any other store, the value must not survive.
+	containerd, storeErr := c.ContainerdImageStore(ctx)
+	if storeErr == nil && !containerd && onlyContainerConfig(locations) {
+		t.Logf("classic image store keeps the value in container_config only (expected): %s", strings.Join(locations, "; "))
+		return
+	}
+	t.Errorf("runtime value in the saved image archive: %s", strings.Join(locations, "; "))
+}
+
+func onlyContainerConfig(locations []string) bool {
+	if len(locations) == 0 {
+		return false
+	}
+	for _, loc := range locations {
+		if !strings.HasSuffix(loc, " keys=container_config") {
+			return false
+		}
+	}
+	return true
 }
 
 // markerLocations names the archive entries holding marker and, for JSON
 // entries, the top-level keys whose value holds it, so a failure says which
-// part of the image kept the value.
-func markerLocations(t *testing.T, archive, marker string) string {
+// part of the image kept the value. Read errors other than EOF are reported
+// as entries too.
+func markerLocations(t *testing.T, archive, marker string) []string {
 	t.Helper()
 	f, err := os.Open(archive)
 	if err != nil {
-		return err.Error()
+		return []string{"(cannot open archive: " + err.Error() + ")"}
 	}
 	defer func() { _ = f.Close() }()
 	var found []string
 	tr := tar.NewReader(f)
 	for {
 		hdr, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
 		if err != nil {
+			found = append(found, "(reading archive: "+err.Error()+")")
 			break
 		}
 		data, err := io.ReadAll(tr)
@@ -139,7 +167,7 @@ func markerLocations(t *testing.T, archive, marker string) string {
 		}
 		found = append(found, loc)
 	}
-	return strings.Join(found, "; ")
+	return found
 }
 
 func imageEnv(ctx context.Context, t *testing.T, runtime, image string) map[string]string {

@@ -1,12 +1,16 @@
 package docker
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"os/exec"
+	"path/filepath"
 	"slices"
+	"sort"
 	"strings"
 )
 
@@ -119,4 +123,58 @@ func EnvChange(key, value string) (string, error) {
 	}
 	escaped := strings.NewReplacer(`\`, `\\`, `"`, `\"`, `$`, `\$`).Replace(value)
 	return fmt.Sprintf(`ENV %s="%s"`, key, escaped), nil
+}
+
+// ContainerdImageStore reports whether the daemon stores images in the
+// containerd image store. Docker's classic store records the container's
+// original configuration, environment included, in the committed image's
+// container_config, where a commit change cannot reach it. Podman has no
+// such field: a podman runtime reports true without asking.
+func (c *ShellClient) ContainerdImageStore(ctx context.Context) (bool, error) {
+	if strings.Contains(filepath.Base(c.dockerCmd()), "podman") {
+		return true, nil
+	}
+	out, err := exec.CommandContext(ctx, c.dockerCmd(), "info", "--format", "{{json .DriverStatus}}").Output()
+	if err != nil {
+		return false, fmt.Errorf("reading the docker image store: %w", err)
+	}
+	return ParseContainerdImageStore(out)
+}
+
+// ParseContainerdImageStore reads `docker info --format '{{json .DriverStatus}}'`
+// and looks for the ["driver-type", "io.containerd.snapshotter.v1"] pair that
+// Docker documents for the containerd image store.
+func ParseContainerdImageStore(out []byte) (bool, error) {
+	var status [][]string
+	if err := json.Unmarshal(bytes.TrimSpace(out), &status); err != nil {
+		return false, errors.New("unexpected docker info DriverStatus format")
+	}
+	for _, kv := range status {
+		if len(kv) == 2 && kv[0] == "driver-type" && kv[1] == "io.containerd.snapshotter.v1" {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// RuntimeEnvNames lists, sorted, the variables whose container value differs
+// from the image's (overridden or container-only): the values a commit would
+// carry over in container_config on a store that keeps it.
+func RuntimeEnvNames(env CommitEnv) ([]string, error) {
+	container, err := parseEnv(env.Container)
+	if err != nil {
+		return nil, fmt.Errorf("container environment: %w", err)
+	}
+	image, err := parseEnv(env.Image)
+	if err != nil {
+		return nil, fmt.Errorf("image environment: %w", err)
+	}
+	var names []string
+	for k, v := range container {
+		if iv, ok := image[k]; !ok || iv != v {
+			names = append(names, k)
+		}
+	}
+	sort.Strings(names)
+	return names, nil
 }
