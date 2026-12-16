@@ -744,6 +744,12 @@ profiles:
             env: GOOGLE_APPLICATION_CREDENTIALS
 ```
 
+### イメージの選び方
+
+`aw manifest` が使うイメージは、`--image` → プロファイルの `image` → 公式イメージの順に決まります。`kubernetes.registry` を指定すると、公式イメージのレジストリ部分だけを置き換えます。
+
+`dockerfile`、`ca_cert`、`container_user`（`agent` 以外）、`build_env`、`kubernetes.session_log` は、ローカル起動ではローカルでビルドしたイメージに焼き込まれる設定です。クラスタはそのイメージを pull できず、公式イメージにはこれらの設定が入っていません。プロファイルの `packages` も同様です。ローカル起動では起動時にインストールしますが、生成される Deployment にはその処理がありません（ワークスペースの `packages.txt` は `aw manifest` では読み込みません）。そのため、これらを設定したプロファイルで `image` も `--image` も無い場合、`aw manifest` はエラーで止まります。先に `aw build <profile> --push --registry <registry>` でイメージを push し、`image:` に設定するか `--image` で指定してください。
+
 ### 利用モード
 
 | モード | 用途 | Pod の動作 |
