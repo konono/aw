@@ -13,6 +13,7 @@ on:
       - 'internal/toolinfo/**'
       - 'internal/launcher/**'
       - 'internal/profile/**'
+      - 'internal/auth/**'
       # Other packages the integration tests compile against
       # (go list -tags integration -test -deps ./internal/image/).
       - 'internal/docker/**'
@@ -40,6 +41,7 @@ on:
       - 'internal/toolinfo/**'
       - 'internal/launcher/**'
       - 'internal/profile/**'
+      - 'internal/auth/**'
       # Other packages the integration tests compile against
       # (go list -tags integration -test -deps ./internal/image/).
       - 'internal/docker/**'
@@ -100,6 +102,10 @@ jobs:
           CONTAINER_RUNTIME: ${{ matrix.runtime }}
       - name: Run reaper dump test
         run: go test -v -tags integration -timeout 5m ./internal/reaper/ -run "TestIntegration_CollectDumpRedactsEnv"
+        env:
+          CONTAINER_RUNTIME: ${{ matrix.runtime }}
+      - name: Run env-file transport test
+        run: go test -v -tags integration -timeout 10m ./internal/docker/ -run "TestIntegration_EnvFile|TestIntegration_StartMatchesRun|TestIntegration_CapturedStartFailure|TestIntegration_CreateNameCollision"
         env:
           CONTAINER_RUNTIME: ${{ matrix.runtime }}
 

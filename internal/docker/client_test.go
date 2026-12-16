@@ -101,7 +101,7 @@ func TestMountToString(t *testing.T) {
 }
 
 func TestRunConfigBuildArgs(t *testing.T) {
-	// Test that BuildRunArgs produces the correct docker CLI arguments
+	// Test that BuildCreateArgs produces the correct docker CLI arguments
 	config := RunConfig{
 		ImageName: "test-image",
 		Mounts: []Mount{
@@ -116,10 +116,10 @@ func TestRunConfigBuildArgs(t *testing.T) {
 		Command: []string{"claude", "--help"},
 	}
 
-	args := BuildRunArgs(config)
+	args := BuildCreateArgs(config)
 
 	// Should start with run -it --rm --init --pids-limit 8192
-	expected := []string{"run", "-it", "--rm", "--init", "--pids-limit", "8192"}
+	expected := []string{"create", "-it", "--rm", "--init", "--pids-limit", "8192"}
 	if len(args) < len(expected) {
 		t.Fatalf("expected args to start with %v, got %v", expected, args)
 	}
@@ -142,16 +142,11 @@ func TestRunConfigBuildArgs(t *testing.T) {
 		t.Errorf("expected args to contain image name 'test-image', got %v", args)
 	}
 
-	// Should contain -e FOO=bar
-	foundEnv := false
-	for i, a := range args {
-		if a == "-e" && i+1 < len(args) && args[i+1] == "FOO=bar" {
-			foundEnv = true
-			break
+	// Environment values go through an env-file, never the arguments
+	for _, a := range args {
+		if a == "-e" || a == "--env-file" || strings.Contains(a, "bar") {
+			t.Errorf("args must not carry the environment, got %v", args)
 		}
-	}
-	if !foundEnv {
-		t.Errorf("expected args to contain -e FOO=bar, got %v", args)
 	}
 
 	// Should contain -v with read-only mount
@@ -185,13 +180,13 @@ func TestRunConfigBuildArgs(t *testing.T) {
 	}
 }
 
-func TestBuildRunArgsNoOptionalFields(t *testing.T) {
+func TestBuildCreateArgsNoOptionalFields(t *testing.T) {
 	config := RunConfig{
 		ImageName: "test-image",
 		Command:   []string{"echo"},
 	}
 
-	args := BuildRunArgs(config)
+	args := BuildCreateArgs(config)
 
 	// Should not contain --workdir
 	for _, a := range args {
@@ -222,14 +217,14 @@ func TestBuildRunArgsNoOptionalFields(t *testing.T) {
 	}
 }
 
-func TestBuildRunArgs_SecurityOpts(t *testing.T) {
+func TestBuildCreateArgs_SecurityOpts(t *testing.T) {
 	config := RunConfig{
 		ImageName:    "test-image",
 		Command:      []string{"sh"},
 		SecurityOpts: []string{"label=type:spc_t"},
 	}
 
-	args := BuildRunArgs(config)
+	args := BuildCreateArgs(config)
 
 	found := false
 	for i, a := range args {
@@ -243,7 +238,7 @@ func TestBuildRunArgs_SecurityOpts(t *testing.T) {
 	}
 }
 
-func TestBuildOneShotRunArgs(t *testing.T) {
+func TestBuildOneShotCreateArgs(t *testing.T) {
 	config := RunConfig{
 		ImageName: "test-image",
 		Mounts: []Mount{
@@ -255,9 +250,9 @@ func TestBuildOneShotRunArgs(t *testing.T) {
 		Command: []string{"/bin/bash", "-c", "echo hello"},
 	}
 
-	args := BuildOneShotRunArgs("aw-snapshot-abcd", config)
+	args := BuildOneShotCreateArgs("aw-snapshot-abcd", config)
 
-	expected := []string{"run", "--name", "aw-snapshot-abcd", "--pids-limit", "8192"}
+	expected := []string{"create", "--name", "aw-snapshot-abcd", "--pids-limit", "8192"}
 	if len(args) < len(expected) {
 		t.Fatalf("expected args to start with %v, got %v", expected, args)
 	}
@@ -277,16 +272,11 @@ func TestBuildOneShotRunArgs(t *testing.T) {
 		}
 	}
 
-	// Should contain env var
-	foundEnv := false
-	for i, a := range args {
-		if a == "-e" && i+1 < len(args) && args[i+1] == "FOO=bar" {
-			foundEnv = true
-			break
+	// Environment values go through an env-file, never the arguments
+	for _, a := range args {
+		if a == "-e" || a == "--env-file" || strings.Contains(a, "bar") {
+			t.Errorf("args must not carry the environment, got %v", args)
 		}
-	}
-	if !foundEnv {
-		t.Errorf("expected -e FOO=bar, got %v", args)
 	}
 
 	// Should contain mount
@@ -309,14 +299,14 @@ func TestBuildOneShotRunArgs(t *testing.T) {
 	}
 }
 
-func TestBuildOneShotRunArgs_Entrypoint(t *testing.T) {
+func TestBuildOneShotCreateArgs_Entrypoint(t *testing.T) {
 	config := RunConfig{
 		ImageName:  "test-image",
 		Entrypoint: "/bin/bash",
 		Command:    []string{"-c", "echo hello"},
 	}
 
-	args := BuildOneShotRunArgs("aw-snapshot-1234", config)
+	args := BuildOneShotCreateArgs("aw-snapshot-1234", config)
 
 	foundEntrypoint := false
 	for i, a := range args {
@@ -344,14 +334,14 @@ func TestBuildOneShotRunArgs_Entrypoint(t *testing.T) {
 	}
 }
 
-func TestBuildRunArgs_Userns(t *testing.T) {
+func TestBuildCreateArgs_Userns(t *testing.T) {
 	config := RunConfig{
 		ImageName: "test-image",
 		Command:   []string{"sh"},
 		Userns:    "keep-id",
 	}
 
-	args := BuildRunArgs(config)
+	args := BuildCreateArgs(config)
 
 	found := false
 	for i, a := range args {
@@ -365,13 +355,13 @@ func TestBuildRunArgs_Userns(t *testing.T) {
 	}
 }
 
-func TestBuildRunArgs_NoUserns(t *testing.T) {
+func TestBuildCreateArgs_NoUserns(t *testing.T) {
 	config := RunConfig{
 		ImageName: "test-image",
 		Command:   []string{"sh"},
 	}
 
-	args := BuildRunArgs(config)
+	args := BuildCreateArgs(config)
 
 	for _, a := range args {
 		if a == "--userns" {
@@ -380,14 +370,14 @@ func TestBuildRunArgs_NoUserns(t *testing.T) {
 	}
 }
 
-func TestBuildOneShotRunArgs_SecurityOpts(t *testing.T) {
+func TestBuildOneShotCreateArgs_SecurityOpts(t *testing.T) {
 	config := RunConfig{
 		ImageName:    "test-image",
 		Command:      []string{"sh"},
 		SecurityOpts: []string{"label=type:spc_t"},
 	}
 
-	args := BuildOneShotRunArgs("aw-snapshot-test", config)
+	args := BuildOneShotCreateArgs("aw-snapshot-test", config)
 
 	found := false
 	for i, a := range args {
@@ -401,14 +391,14 @@ func TestBuildOneShotRunArgs_SecurityOpts(t *testing.T) {
 	}
 }
 
-func TestBuildOneShotRunArgs_Userns(t *testing.T) {
+func TestBuildOneShotCreateArgs_Userns(t *testing.T) {
 	config := RunConfig{
 		ImageName: "test-image",
 		Command:   []string{"sh"},
 		Userns:    "keep-id",
 	}
 
-	args := BuildOneShotRunArgs("aw-snapshot-test", config)
+	args := BuildOneShotCreateArgs("aw-snapshot-test", config)
 
 	found := false
 	for i, a := range args {
@@ -422,15 +412,16 @@ func TestBuildOneShotRunArgs_Userns(t *testing.T) {
 	}
 }
 
-func TestBuildDetachedRunArgs(t *testing.T) {
+func TestBuildExecCreateArgs(t *testing.T) {
 	config := RunConfig{
 		ImageName: "test-image",
 		Command:   []string{"claude"},
 	}
 
-	args := BuildDetachedRunArgs("aw-claude-123", config)
+	args := BuildExecCreateArgs("aw-claude-123", config)
 
-	expected := []string{"run", "-it", "--init", "-d", "--name", "aw-claude-123", "--pids-limit", "8192"}
+	// create never takes -d: start decides whether to attach.
+	expected := []string{"create", "-it", "--init", "--name", "aw-claude-123", "--pids-limit", "8192"}
 	if len(args) < len(expected) {
 		t.Fatalf("expected args to start with %v, got %v", expected, args)
 	}
@@ -441,8 +432,8 @@ func TestBuildDetachedRunArgs(t *testing.T) {
 	}
 
 	for _, a := range args {
-		if a == "--rm" {
-			t.Error("detached args should not contain --rm")
+		if a == "--rm" || a == "-d" {
+			t.Errorf("exec create args should not contain %s", a)
 		}
 	}
 }
@@ -508,14 +499,14 @@ func TestIsInspectNotRecoverable(t *testing.T) {
 	}
 }
 
-func TestBuildRunArgs_GroupAdd(t *testing.T) {
+func TestBuildCreateArgs_GroupAdd(t *testing.T) {
 	config := RunConfig{
 		ImageName: "test-image",
 		Command:   []string{"sh"},
 		GroupAdd:  []string{"0"},
 	}
 
-	args := BuildRunArgs(config)
+	args := BuildCreateArgs(config)
 
 	found := false
 	for i, a := range args {
@@ -529,14 +520,14 @@ func TestBuildRunArgs_GroupAdd(t *testing.T) {
 	}
 }
 
-func TestBuildRunArgs_GroupAddMultiple(t *testing.T) {
+func TestBuildCreateArgs_GroupAddMultiple(t *testing.T) {
 	config := RunConfig{
 		ImageName: "test-image",
 		Command:   []string{"sh"},
 		GroupAdd:  []string{"0", "100"},
 	}
 
-	args := BuildRunArgs(config)
+	args := BuildCreateArgs(config)
 
 	groups := map[string]bool{}
 	for i, a := range args {
@@ -549,13 +540,13 @@ func TestBuildRunArgs_GroupAddMultiple(t *testing.T) {
 	}
 }
 
-func TestBuildRunArgs_NoGroupAdd(t *testing.T) {
+func TestBuildCreateArgs_NoGroupAdd(t *testing.T) {
 	config := RunConfig{
 		ImageName: "test-image",
 		Command:   []string{"sh"},
 	}
 
-	args := BuildRunArgs(config)
+	args := BuildCreateArgs(config)
 
 	for _, a := range args {
 		if a == "--group-add" {
@@ -564,7 +555,7 @@ func TestBuildRunArgs_NoGroupAdd(t *testing.T) {
 	}
 }
 
-func TestBuildRunArgs_DockerPermissions(t *testing.T) {
+func TestBuildCreateArgs_DockerPermissions(t *testing.T) {
 	config := RunConfig{
 		ImageName: "test-image",
 		Command:   []string{"claude"},
@@ -572,7 +563,7 @@ func TestBuildRunArgs_DockerPermissions(t *testing.T) {
 		GroupAdd:  []string{"0"},
 	}
 
-	args := BuildRunArgs(config)
+	args := BuildCreateArgs(config)
 
 	foundUser := false
 	foundGroup := false
@@ -592,7 +583,7 @@ func TestBuildRunArgs_DockerPermissions(t *testing.T) {
 	}
 }
 
-func TestBuildRunArgs_PodmanPermissions(t *testing.T) {
+func TestBuildCreateArgs_PodmanPermissions(t *testing.T) {
 	config := RunConfig{
 		ImageName: "test-image",
 		Command:   []string{"claude"},
@@ -601,7 +592,7 @@ func TestBuildRunArgs_PodmanPermissions(t *testing.T) {
 		Userns:    "keep-id",
 	}
 
-	args := BuildRunArgs(config)
+	args := BuildCreateArgs(config)
 
 	foundUserns := false
 	foundUser := false
@@ -628,14 +619,14 @@ func TestBuildRunArgs_PodmanPermissions(t *testing.T) {
 	}
 }
 
-func TestBuildOneShotRunArgs_GroupAdd(t *testing.T) {
+func TestBuildOneShotCreateArgs_GroupAdd(t *testing.T) {
 	config := RunConfig{
 		ImageName: "test-image",
 		Command:   []string{"sh"},
 		GroupAdd:  []string{"0"},
 	}
 
-	args := BuildOneShotRunArgs("aw-snapshot-test", config)
+	args := BuildOneShotCreateArgs("aw-snapshot-test", config)
 
 	found := false
 	for i, a := range args {
@@ -649,7 +640,7 @@ func TestBuildOneShotRunArgs_GroupAdd(t *testing.T) {
 	}
 }
 
-func TestBuildRunArgs_MountOptions(t *testing.T) {
+func TestBuildCreateArgs_MountOptions(t *testing.T) {
 	tests := []struct {
 		name    string
 		mount   Mount
@@ -694,7 +685,7 @@ func TestBuildRunArgs_MountOptions(t *testing.T) {
 				Mounts:    []Mount{tt.mount},
 				Command:   []string{"sh"},
 			}
-			args := BuildRunArgs(config)
+			args := BuildCreateArgs(config)
 			found := false
 			for i, a := range args {
 				if a == "-v" && i+1 < len(args) && args[i+1] == tt.wantArg {
@@ -709,9 +700,9 @@ func TestBuildRunArgs_MountOptions(t *testing.T) {
 	}
 }
 
-func TestBuildRunArgs_Labels(t *testing.T) {
+func TestBuildCreateArgs_Labels(t *testing.T) {
 	t.Run("labels are rendered sorted", func(t *testing.T) {
-		args := BuildRunArgs(RunConfig{
+		args := BuildCreateArgs(RunConfig{
 			ImageName: "test-image",
 			Command:   []string{"sh"},
 			Labels:    map[string]string{"z.last": "2", ProfileLabel: "claude"},
@@ -727,7 +718,7 @@ func TestBuildRunArgs_Labels(t *testing.T) {
 	})
 
 	t.Run("no labels adds no flag", func(t *testing.T) {
-		args := BuildRunArgs(RunConfig{ImageName: "test-image", Command: []string{"sh"}})
+		args := BuildCreateArgs(RunConfig{ImageName: "test-image", Command: []string{"sh"}})
 		if slices.Contains(args, "--label") {
 			t.Errorf("expected no --label flag, got args: %v", args)
 		}

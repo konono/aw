@@ -1,10 +1,12 @@
 package docker
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"os/exec"
@@ -200,25 +202,41 @@ type runMode struct {
 	interactive bool
 	autoRemove  bool
 	initProcess bool
-	detached    bool
 	name        string
 }
 
-// BuildRunArgs constructs the docker CLI arguments for a RunConfig.
-// This is exported for testing.
-func BuildRunArgs(config RunConfig) []string {
-	return buildRunArgs(config, runMode{interactive: true, autoRemove: true, initProcess: true})
+// attachedMode is a throwaway container attached to the terminal (aw auth).
+var attachedMode = runMode{interactive: true, autoRemove: true, initProcess: true}
+
+// execMode is a named session container that the reaper removes.
+func execMode(containerName string) runMode {
+	return runMode{interactive: true, initProcess: true, name: containerName}
 }
 
-// BuildOneShotRunArgs constructs docker CLI arguments for a non-interactive,
-// non-auto-remove container run. The container is given a unique name so it
-// can be committed and removed later.
-func BuildOneShotRunArgs(containerName string, config RunConfig) []string {
-	return buildRunArgs(config, runMode{name: containerName})
+// BuildCreateArgs constructs the `create` arguments for an attached,
+// auto-removed container (aw auth). The environment is not part of the
+// arguments: it is passed through an env-file. Exported for testing.
+func BuildCreateArgs(config RunConfig) []string {
+	return buildCreateArgs(config, attachedMode, "")
 }
 
-func buildRunArgs(config RunConfig, mode runMode) []string {
-	args := []string{"run"}
+// BuildOneShotCreateArgs constructs `create` arguments for a non-interactive,
+// non-auto-remove container. The container is given a unique name so it can
+// be committed and removed later.
+func BuildOneShotCreateArgs(containerName string, config RunConfig) []string {
+	return buildCreateArgs(config, runMode{name: containerName}, "")
+}
+
+// BuildExecCreateArgs constructs `create` arguments for a session container:
+// interactive, with --init and a name, without --rm (the reaper removes it).
+func BuildExecCreateArgs(containerName string, config RunConfig) []string {
+	return buildCreateArgs(config, execMode(containerName), "")
+}
+
+// buildCreateArgs builds `create` arguments. Environment values never go on
+// the command line: envFile, when set, names the env-file holding them.
+func buildCreateArgs(config RunConfig, mode runMode, envFile string) []string {
+	args := []string{"create"}
 	if mode.interactive {
 		args = append(args, "-it")
 	}
@@ -227,9 +245,6 @@ func buildRunArgs(config RunConfig, mode runMode) []string {
 	}
 	if mode.initProcess {
 		args = append(args, "--init")
-	}
-	if mode.detached {
-		args = append(args, "-d")
 	}
 	if mode.name != "" {
 		args = append(args, "--name", mode.name)
@@ -257,8 +272,8 @@ func buildRunArgs(config RunConfig, mode runMode) []string {
 		args = append(args, "--group-add", group)
 	}
 
-	for key, val := range config.EnvVars {
-		args = append(args, "-e", fmt.Sprintf("%s=%s", key, val))
+	if envFile != "" {
+		args = append(args, "--env-file", envFile)
 	}
 
 	for _, m := range config.Mounts {
@@ -300,18 +315,6 @@ func mountSuffix(m Mount) string {
 	return strings.Join(parts, ",")
 }
 
-// BuildExecRunArgs constructs docker CLI arguments for ExecRun.
-// Unlike BuildRunArgs, it omits --rm and includes --name.
-func BuildExecRunArgs(containerName string, config RunConfig) []string {
-	return buildRunArgs(config, runMode{interactive: true, initProcess: true, name: containerName})
-}
-
-// BuildDetachedRunArgs constructs docker CLI arguments for a detached container start.
-// Like BuildExecRunArgs but adds -d for detached mode.
-func BuildDetachedRunArgs(containerName string, config RunConfig) []string {
-	return buildRunArgs(config, runMode{interactive: true, initProcess: true, detached: true, name: containerName})
-}
-
 // ExecRunForeground runs a container in the foreground (no detach+attach).
 // Use for one-shot commands passed via -- where the container exits quickly.
 // Unlike ExecRun, signals are not absorbed — SIGTERM/SIGHUP terminate the
@@ -322,24 +325,34 @@ func (c *ShellClient) ExecRunForeground(containerName string, config RunConfig, 
 		return fmt.Errorf("reaper: %w", err)
 	}
 
-	runArgs := BuildExecRunArgs(containerName, config)
-	cmd := exec.Command(c.dockerCmd(), runArgs...)
+	id, err := c.createContainer(context.Background(), config, execMode(containerName), os.Stderr)
+	if err != nil {
+		if abort != nil {
+			abort()
+		}
+		return fmt.Errorf("creating container: %w", err)
+	}
+
+	cmd := c.startCommand(context.Background(), id, true, true)
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 
 	runErr := cmd.Run()
 
+	// A non-zero exit, including a start that failed, leaves the container
+	// to the reaper, which removes it once it is no longer running.
 	exitCode := 0
 	if runErr != nil {
 		var exitErr *exec.ExitError
 		if errors.As(runErr, &exitErr) {
 			exitCode = exitErr.ExitCode()
 		} else {
+			c.forceRemove(id)
 			if abort != nil {
 				abort()
 			}
-			return fmt.Errorf("running container: %w", runErr)
+			return fmt.Errorf("starting container: %w", runErr)
 		}
 	}
 
@@ -361,12 +374,18 @@ func (c *ShellClient) ExecRun(containerName string, config RunConfig, spawnReape
 		return fmt.Errorf("reaper: %w", err)
 	}
 
-	startArgs := BuildDetachedRunArgs(containerName, config)
-	startCmd := exec.Command(c.dockerCmd(), startArgs...)
-	startCmd.Stdin = os.Stdin
-	startCmd.Stdout = nil
+	id, err := c.createContainer(context.Background(), config, execMode(containerName), os.Stderr)
+	if err != nil {
+		if abort != nil {
+			abort()
+		}
+		return fmt.Errorf("creating container: %w", err)
+	}
+	startCmd := c.startCommand(context.Background(), id, false, false)
 	startCmd.Stderr = os.Stderr
 	if err := startCmd.Run(); err != nil {
+		// The reaper is aborted without cleanup, so remove the container here.
+		c.forceRemove(id)
 		if abort != nil {
 			abort()
 		}
@@ -507,8 +526,12 @@ func (c *ShellClient) RunOneShot(ctx context.Context, config RunConfig) (string,
 	_, _ = rand.Read(b)
 	containerName := fmt.Sprintf("aw-snapshot-%x", b)
 
-	args := BuildOneShotRunArgs(containerName, config)
-	cmd := exec.CommandContext(ctx, c.dockerCmd(), args...)
+	// The caller removes the container by name, whether or not this fails.
+	id, err := c.createContainer(ctx, config, runMode{name: containerName}, os.Stderr)
+	if err != nil {
+		return containerName, err
+	}
+	cmd := c.startCommand(ctx, id, true, false)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	if err := cmd.Run(); err != nil {
@@ -624,8 +647,212 @@ func (c *ShellClient) InspectContainerEnv(ctx context.Context, containerName, en
 
 // StartDetached starts a container in detached mode without attaching.
 func (c *ShellClient) StartDetached(containerName string, config RunConfig) error {
-	args := BuildDetachedRunArgs(containerName, config)
-	cmd := exec.Command(c.dockerCmd(), args...)
+	id, err := c.createContainer(context.Background(), config, execMode(containerName), os.Stderr)
+	if err != nil {
+		return err
+	}
+	cmd := c.startCommand(context.Background(), id, false, false)
 	cmd.Stderr = os.Stderr
-	return cmd.Run()
+	if err := cmd.Run(); err != nil {
+		c.forceRemove(id)
+		return err
+	}
+	return nil
+}
+
+// RunAttached runs config in a new auto-removed container attached to the
+// terminal (stdin included), like `run -it --rm --init`. The container is
+// removed if it never starts or ctx is cancelled, which --rm does not cover.
+func (c *ShellClient) RunAttached(ctx context.Context, config RunConfig) error {
+	id, err := c.createContainer(ctx, config, attachedMode, os.Stderr)
+	if err != nil {
+		return err
+	}
+	cmd := c.startCommand(ctx, id, true, true)
+	cmd.Stdin = os.Stdin
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	err = cmd.Run()
+	if err != nil {
+		c.forceRemove(id)
+	}
+	return err
+}
+
+// RunCaptured runs config without a terminal (no -it) and returns the
+// container's combined stdout and stderr. The output of create (the container ID, pull
+// progress) is kept out of it; a create failure is returned like a failed
+// `run`, with the CLI's message as output.
+//
+// A caller reads the command's exit status from the error (aw auth status
+// treats 1 as "not logged in"), but start fails with its own exit statuses
+// too. So the container is not auto-removed: after start, its state shows
+// whether the command really ran and exited with that status, and it is then
+// removed explicitly. An unknown state is reported as an error, never as the
+// command's result.
+func (c *ShellClient) RunCaptured(ctx context.Context, config RunConfig) ([]byte, error) {
+	var createErr bytes.Buffer
+	// No -it: there is no terminal to attach. `run -it` without one was
+	// refused by Docker ("cannot attach stdin to a TTY-enabled container"),
+	// and a TTY container started with a non-terminal stdin loses its output.
+	id, err := c.createContainer(ctx, config, runMode{initProcess: true}, &createErr)
+	if err != nil {
+		return createErr.Bytes(), err
+	}
+	defer c.forceRemove(id)
+
+	out, startErr := c.startCommand(ctx, id, true, false).CombinedOutput()
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	var exitErr *exec.ExitError
+	if startErr != nil && !errors.As(startErr, &exitErr) {
+		return nil, fmt.Errorf("starting container: %w", startErr)
+	}
+	state, err := c.runState(id)
+	if err != nil {
+		// %v, not %w: inspect's own exit status must not pass for the
+		// command's.
+		return nil, fmt.Errorf("checking the container after start: %v", err)
+	}
+	if !state.ran() {
+		return nil, fmt.Errorf("starting container: %s", strings.TrimSpace(string(out)))
+	}
+	code := 0
+	if exitErr != nil {
+		code = exitErr.ExitCode()
+	}
+	if code != state.exitCode {
+		return nil, fmt.Errorf("start exited with status %d, but the container exited with %d (state %q): %s",
+			code, state.exitCode, state.status, strings.TrimSpace(string(out)))
+	}
+	return out, startErr
+}
+
+type containerRunState struct {
+	status    string
+	startedAt string
+	exitCode  int
+}
+
+// ran reports whether the container started and has finished. A container
+// that start could not run stays "created" with a zero start time.
+func (s containerRunState) ran() bool {
+	if s.status == "created" || strings.HasPrefix(s.startedAt, "0001-01-01") || s.startedAt == "" {
+		return false
+	}
+	return s.status == "exited" || s.status == "stopped"
+}
+
+func (c *ShellClient) runState(id string) (containerRunState, error) {
+	out, err := c.inspectField(id, "{{.State.Status}}|{{.State.StartedAt}}|{{.State.ExitCode}}")
+	if err != nil {
+		return containerRunState{}, err
+	}
+	parts := strings.Split(out, "|")
+	if len(parts) != 3 {
+		return containerRunState{}, fmt.Errorf("unexpected container state %q", out)
+	}
+	code, err := strconv.Atoi(parts[2])
+	if err != nil {
+		return containerRunState{}, fmt.Errorf("unexpected container exit code %q", parts[2])
+	}
+	return containerRunState{status: parts[0], startedAt: parts[1], exitCode: code}, nil
+}
+
+// CreateTokenLabel marks each create attempt with a fresh random value, so a
+// create that failed or was cancelled after the runtime made the container
+// can find and remove exactly that container, never another one (such as an
+// existing container whose name collided).
+const CreateTokenLabel = "aw.create-token"
+
+// createContainer writes config.EnvVars to a private env-file, runs create
+// and deletes the env-file as soon as create returns, so the values never
+// appear on a command line and the file exists only while the CLI reads it.
+// It returns the container ID. A crash between writing and deleting can leave
+// the file behind; it stays readable by the owner only.
+func (c *ShellClient) createContainer(ctx context.Context, config RunConfig, mode runMode, stderr io.Writer) (string, error) {
+	envFile, removeEnvFile, err := writeEnvFile(config.EnvVars)
+	if err != nil {
+		return "", err
+	}
+	defer removeEnvFile()
+
+	tokenBytes := make([]byte, 16)
+	if _, err := rand.Read(tokenBytes); err != nil {
+		return "", fmt.Errorf("generating create token: %w", err)
+	}
+	token := fmt.Sprintf("%x", tokenBytes)
+	labeled := config
+	labeled.Labels = maps.Clone(config.Labels)
+	if labeled.Labels == nil {
+		labeled.Labels = map[string]string{}
+	}
+	labeled.Labels[CreateTokenLabel] = token
+
+	cmd := exec.CommandContext(ctx, c.dockerCmd(), buildCreateArgs(labeled, mode, envFile)...)
+	cmd.WaitDelay = 5 * time.Second
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	cmd.Stderr = stderr
+	err = cmd.Run()
+	removeEnvFile()
+	if err != nil {
+		c.removeByToken(token)
+		return "", fmt.Errorf("%s create: %w", c.dockerCmd(), err)
+	}
+	if id := lastLine(out.String()); id != "" {
+		return id, nil
+	}
+	if ids := c.idsByToken(token); len(ids) == 1 {
+		return ids[0], nil
+	}
+	c.removeByToken(token)
+	return "", fmt.Errorf("%s create printed no container ID", c.dockerCmd())
+}
+
+// idsByToken lists the containers carrying this create token. It runs
+// without the caller's context so it works after a cancellation.
+func (c *ShellClient) idsByToken(token string) []string {
+	out, err := exec.Command(c.dockerCmd(), "ps", "-a", "-q", "--no-trunc",
+		"--filter", "label="+CreateTokenLabel+"="+token).Output()
+	if err != nil {
+		return nil
+	}
+	return strings.Fields(string(out))
+}
+
+// removeByToken removes whatever container a create attempt made, if any.
+func (c *ShellClient) removeByToken(token string) {
+	for _, id := range c.idsByToken(token) {
+		c.forceRemove(id)
+	}
+}
+
+func lastLine(s string) string {
+	lines := strings.Split(strings.TrimSpace(s), "\n")
+	return strings.TrimSpace(lines[len(lines)-1])
+}
+
+// startCommand builds `start` for a created container. attach waits for the
+// container and relays its exit status and output (signals are proxied);
+// interactive also attaches stdin. Without attach, start returns once the
+// container runs and prints its ID, which is discarded.
+func (c *ShellClient) startCommand(ctx context.Context, id string, attach, interactive bool) *exec.Cmd {
+	args := []string{"start"}
+	if attach {
+		args = append(args, "--attach")
+		if interactive {
+			args = append(args, "--interactive")
+		}
+	}
+	args = append(args, id)
+	return exec.CommandContext(ctx, c.dockerCmd(), args...)
+}
+
+// forceRemove removes a container this process created, running or not.
+// It runs without the caller's context so it still works after a
+// cancellation, and ignores errors: the container may already be gone.
+func (c *ShellClient) forceRemove(id string) {
+	_ = exec.Command(c.dockerCmd(), "rm", "-f", id).Run()
 }
