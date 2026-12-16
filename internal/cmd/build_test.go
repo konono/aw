@@ -1200,3 +1200,53 @@ func TestApplyBuildResultCarriesTrust(t *testing.T) {
 		}
 	})
 }
+
+// buildResolverSpy stands in for the DockerStage aw build resolves its image
+// with, and stops the build right after.
+type buildResolverSpy struct{ calls int }
+
+var errStopBuild = errors.New("stop after resolving the image")
+
+func (b *buildResolverSpy) ResolveImage(_ context.Context, ec *pipeline.ExecutionContext) error {
+	b.calls++
+	return errStopBuild
+}
+
+// With something to bake in, aw build resolves only the image (no staging,
+// mounts or host setup such as the SSH tunnel) before its snapshot run.
+func TestBuildCmd_ResolvesImageOnly(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("APPDATA", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := exec.Command("git", "init", dir).Run(); err != nil {
+		t.Skipf("git init failed: %v", err)
+	}
+	content := "profiles:\n  dev:\n    environment: container\n    launch: claude\n"
+	if err := os.WriteFile(filepath.Join(dir, ".aw.yml"), []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// A workspace file is a build input that needs no project trust.
+	if err := os.WriteFile(filepath.Join(dir, "packages.txt"), []byte("jq\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+
+	spy := &buildResolverSpy{}
+	orig := newBuildImageResolver
+	newBuildImageResolver = func() buildImageResolver { return spy }
+	t.Cleanup(func() { newBuildImageResolver = orig })
+
+	err = (&BuildCmd{ProfileName: "dev"}).Run()
+	if !errors.Is(err, errStopBuild) {
+		t.Fatalf("Run() error = %v, want the spy's error", err)
+	}
+	if spy.calls != 1 {
+		t.Errorf("ResolveImage calls = %d, want 1", spy.calls)
+	}
+}
