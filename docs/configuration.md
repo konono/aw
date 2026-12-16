@@ -255,7 +255,7 @@ profiles:
 - `timeout` — reaper のタスク実行タイムアウト（秒）。デフォルト `60`、最大 `3600`
 - `keep-container` — `true` の場合、コンテナ終了後も削除せず保持（デバッグ用）。デフォルト `false`
 - `report-retention` — 保持するレポート件数。デフォルト `10`、最大 `100`
-- `collect-logs` — コンテナ終了時に診断情報（`logs`、`inspect` の出力など）を `~/.config/aw/reaper/dumps/` に保存するか。`on_failure`（デフォルト。終了コードが 0 以外のとき）/ `always` / `never`。保存先のディレクトリとファイルは本人だけがアクセスできる権限（0700 / 0600）で作られ、`inspect` の出力のうち環境変数の値（`Config.Env`、`KEY=<redacted>`）と起動コマンドの記録（`Config.CreateCommand`）は伏せ字にして保存します。伏せ字になるのはこの 2 つだけで、コマンド引数（`Args` など）やラベルといったほかのフィールドは、秘密が含まれていればそのまま残ります。`logs` にもコンテナ内のツールが出力した内容がそのまま入ります
+- `collect-logs` — コンテナ終了時に診断情報（`logs`、`inspect` の出力など）を `~/.config/aw/reaper/dumps/` に保存するか。`on_failure`（デフォルト。終了コードが 0 以外のとき）/ `always` / `never`。Unix では保存先のディレクトリとファイルを本人だけがアクセスできる権限（0700 / 0600）で作ります（Windows では ACL を設定しないため、この保証はありません）。`inspect` の出力のうち環境変数の値（`Config.Env`、`KEY=<redacted>`）と起動コマンドの記録（`Config.CreateCommand`）は伏せ字にして保存します。伏せ字になるのはこの 2 つだけで、コマンド引数（`Args` など）やラベルといったほかのフィールドは、秘密が含まれていればそのまま残ります。`logs` にもコンテナ内のツールが出力した内容がそのまま入ります。過去のダンプの内容を遡って伏せ字にはしません。Unix では、reaper が collectDump を実行する際に既存ダンプの権限も補正します（補正失敗はログに記録します）
 
 ```yaml
 profiles:
