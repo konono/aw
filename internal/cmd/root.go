@@ -47,9 +47,9 @@ func (r *RunCmd) Run(pt *PassthroughCmd) error {
 	}
 
 	// Load config (after chdir so .aw.yml is found in the selected directory)
-	cfg, err := profile.Load()
+	cfg, err := loadConfig()
 	if err != nil {
-		return fmt.Errorf("loading config: %w", err)
+		return err
 	}
 
 	profileName := r.Profile
@@ -76,20 +76,12 @@ func (r *RunCmd) Run(pt *PassthroughCmd) error {
 		fmt.Fprintf(os.Stderr, "Warning: skipping invalid %s\n", problem)
 	}
 
-	// Ask about the project config's sensitive settings only for the
-	// profile actually being launched.
-	p, err := profile.ConfirmProjectTrust(cfg, profileName)
+	// The project's sensitive settings are confirmed only for the profile
+	// being launched, which is then validated as it will run: with them if
+	// approved, without them if declined.
+	p, err := loadCommandProfile(cfg, profileName, profileLoadOpts{validateNamed: true, invalidPrefix: "invalid profile", resolveEnvFile: true})
 	if err != nil {
 		return err
-	}
-
-	// Validate the selected profile as it will run: with the project's
-	// sensitive settings if approved, without them if declined.
-	if err := profile.ValidateNamed(profileName, p); err != nil {
-		return fmt.Errorf("invalid profile %q: %w", profileName, err)
-	}
-	if err := profile.ResolveEnvFile(&p); err != nil {
-		return fmt.Errorf("profile %q: %w", profileName, err)
 	}
 
 	// Build execution context
@@ -223,9 +215,9 @@ func buildStages(p profile.Profile) []pipeline.Stage {
 
 // ProfilesCmd.Run lists profiles.
 func (p *ProfilesCmd) Run() error {
-	cfg, err := profile.Load()
+	cfg, err := loadConfig()
 	if err != nil {
-		return fmt.Errorf("loading config: %w", err)
+		return err
 	}
 
 	// Show config source

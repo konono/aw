@@ -67,30 +67,11 @@ func (l *LoginCmd) Run() error {
 	return runAuthAction(awauth.ActionLogin, l.Tool, l.Profile)
 }
 
-func loadConfig() (*profile.Config, error) {
-	cfg, err := profile.Load()
-	if err != nil {
-		return nil, fmt.Errorf("loading config: %w", err)
-	}
-	return cfg, nil
-}
-
 func loadExplicitProfile(cfg *profile.Config, profileName string) (profile.Profile, string, error) {
-	if _, ok := cfg.Profiles[profileName]; !ok {
-		return profile.Profile{}, "", fmt.Errorf("profile %q not found", profileName)
-	}
-	p, err := profile.ConfirmProjectTrust(cfg, profileName)
+	p, err := loadCommandProfile(cfg, profileName, profileLoadOpts{invalidPrefix: "invalid profile", resolveEnvFile: true})
 	if err != nil {
 		return profile.Profile{}, "", err
 	}
-
-	if err := profile.Validate(p); err != nil {
-		return profile.Profile{}, "", fmt.Errorf("invalid profile %q: %w", profileName, err)
-	}
-	if err := profile.ResolveEnvFile(&p); err != nil {
-		return profile.Profile{}, "", fmt.Errorf("profile %q: %w", profileName, err)
-	}
-
 	return p, profileName, nil
 }
 
