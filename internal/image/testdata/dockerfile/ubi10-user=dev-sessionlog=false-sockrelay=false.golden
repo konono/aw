@@ -1,0 +1,76 @@
+FROM registry.access.redhat.com/ubi10/ubi:latest
+
+RUN dnf install -y --allowerasing \
+      git curl ca-certificates wget openssh-clients sudo xz \
+      util-linux-core tar gzip findutils gawk && \
+    dnf clean all
+
+RUN (getent passwd 1001 | cut -d: -f1 | xargs -r userdel) 2>/dev/null; \
+    useradd -m -s /bin/bash -u 1001 -g 0 dev && \
+    echo 'ALL ALL=(ALL) NOPASSWD:ALL' >> /etc/sudoers
+
+ENV HOME="/home/dev" \
+    BASH_ENV="/home/dev/.aw_env.sh" \
+    PATH="/home/dev/.local/bin:${PATH}"
+
+ARG AW_TOOL_INSTALL_SCRIPT=""
+ARG AW_GH_VERSION=""
+ARG AW_MISE_VERSION=""
+ARG AW_ZELLIJ_VERSION=""
+ARG AW_PANECOM_VERSION=""
+ARG AW_EXTRA_PACKAGES=""
+COPY . /tmp/aw-build/
+RUN if [ -f /tmp/aw-build/ca-cert.pem ]; then \
+      cp /tmp/aw-build/ca-cert.pem /etc/pki/ca-trust/source/anchors/custom-ca.crt && \
+      update-ca-trust; \
+    fi && \
+    if [ -n "$AW_EXTRA_PACKAGES" ]; then \
+      set -- $AW_EXTRA_PACKAGES && \
+      dnf install -y "$@" && \
+      dnf clean all; \
+    fi && \
+    if [ -n "$AW_GH_VERSION" ]; then \
+      ARCH=$(uname -m); case $ARCH in aarch64) ARCH=arm64;; x86_64) ARCH=amd64;; *) echo "Unsupported architecture: $ARCH" >&2; exit 1;; esac && \
+      curl -fsSL "https://github.com/cli/cli/releases/download/v${AW_GH_VERSION}/gh_${AW_GH_VERSION}_linux_${ARCH}.tar.gz" | tar xz -C /tmp && \
+      mv /tmp/gh_${AW_GH_VERSION}_linux_${ARCH}/bin/gh /usr/local/bin/gh && \
+      rm -rf /tmp/gh_${AW_GH_VERSION}_linux_${ARCH}; \
+    fi && \
+    if [ -n "$AW_ZELLIJ_VERSION" ]; then \
+      ARCH=$(uname -m) && \
+      curl -fsSL "https://github.com/zellij-org/zellij/releases/download/v${AW_ZELLIJ_VERSION}/zellij-${ARCH}-unknown-linux-musl.tar.gz" | tar xz -C /usr/local/bin; \
+    fi && \
+    if [ -n "$AW_PANECOM_VERSION" ]; then \
+      ARCH=$(uname -m); case $ARCH in aarch64) ARCH=arm64;; x86_64) ARCH=amd64;; *) echo "Unsupported architecture: $ARCH" >&2; exit 1;; esac && \
+      curl -fsSL "https://github.com/konono/panecom/releases/download/v${AW_PANECOM_VERSION}/panecom_linux_${ARCH}.tar.gz" | tar xz -C /usr/local/bin panecom; \
+    fi && \
+    if [ -n "$AW_TOOL_INSTALL_SCRIPT" ]; then \
+      su -s /bin/bash dev -c "$AW_TOOL_INSTALL_SCRIPT"; \
+    fi && \
+    if [ -n "$AW_MISE_VERSION" ]; then \
+      su -s /bin/bash dev -c "export MISE_VERSION=v\$AW_MISE_VERSION && curl -fsSL https://mise.jdx.dev/install.sh | sh"; \
+    fi && \
+    rm -rf /tmp/aw-build && \
+    chgrp -R 0 /home/dev && chmod -R g=u /home/dev && chmod g=u /etc/passwd
+
+COPY aw-init.sh /aw-init.sh
+COPY entrypoint.sh /entrypoint.sh
+COPY aw-deps.sh /aw-deps.sh
+
+
+RUN chmod +x /aw-init.sh /entrypoint.sh /aw-deps.sh && \
+    mkdir -p /Users /workspace && chown dev:0 /Users /workspace && chmod g=u /Users /workspace
+
+ARG AW_OCI_SOURCE=""
+ARG AW_OCI_VERSION=""
+ARG AW_OCI_OS=""
+ARG AW_OCI_TOOL=""
+LABEL org.opencontainers.image.source="${AW_OCI_SOURCE}" \
+      org.opencontainers.image.version="${AW_OCI_VERSION}" \
+      io.aw.os="${AW_OCI_OS}" \
+      io.aw.tool="${AW_OCI_TOOL}"
+
+USER dev
+WORKDIR /workspace
+
+ENTRYPOINT ["/entrypoint.sh"]
+CMD ["bash"]

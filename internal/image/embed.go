@@ -15,20 +15,8 @@ func sanitizeLF(b []byte) []byte {
 	return bytes.ReplaceAll(b, []byte("\r"), nil)
 }
 
-//go:embed embed/Dockerfile.debian12.tmpl
-var dockerfileDebian12Tmpl string
-
-//go:embed embed/Dockerfile.ubi9.tmpl
-var dockerfileUBI9Tmpl string
-
-//go:embed embed/Dockerfile.ubi10.tmpl
-var dockerfileUBI10Tmpl string
-
-//go:embed embed/Dockerfile.debian13.tmpl
-var dockerfileDebian13Tmpl string
-
-//go:embed embed/Dockerfile.ubuntu2604.tmpl
-var dockerfileUbuntu2604Tmpl string
+//go:embed embed/Dockerfile.tmpl
+var dockerfileTmpl string
 
 //go:embed embed/entrypoint.sh
 var entrypointSh []byte
@@ -45,20 +33,34 @@ var ptyLoggerFS embed.FS
 //go:embed all:embed/sockrelay
 var sockRelayFS embed.FS
 
-var dockerfileTmpls = map[profile.OSTemplate]string{
-	profile.OSDebian12:   dockerfileDebian12Tmpl,
-	profile.OSDebian13:   dockerfileDebian13Tmpl,
-	profile.OSUBI9:       dockerfileUBI9Tmpl,
-	profile.OSUBI10:      dockerfileUBI10Tmpl,
-	profile.OSUbuntu2604: dockerfileUbuntu2604Tmpl,
+// osSpec is what differs between the OS templates: the base image and
+// whether the distribution uses dnf (UBI) or apt.
+type osSpec struct {
+	BaseImage string
+	DNF       bool
+}
+
+var osSpecs = map[profile.OSTemplate]osSpec{
+	profile.OSDebian12:   {BaseImage: "debian:bookworm-slim"},
+	profile.OSDebian13:   {BaseImage: "debian:trixie-slim"},
+	profile.OSUBI9:       {BaseImage: "registry.access.redhat.com/ubi9/ubi:latest", DNF: true},
+	profile.OSUBI10:      {BaseImage: "registry.access.redhat.com/ubi10/ubi:latest", DNF: true},
+	profile.OSUbuntu2604: {BaseImage: "ubuntu:26.04"},
+}
+
+// dockerfileData is the template input: the container environment
+// ({{.User}}, {{.Home}}, ...) plus the OS specifics.
+type dockerfileData struct {
+	containerenv.Config
+	osSpec
 }
 
 func RenderDockerfile(os profile.OSTemplate, cenv containerenv.Config) ([]byte, error) {
-	tmplStr, ok := dockerfileTmpls[os]
+	spec, ok := osSpecs[os]
 	if !ok {
 		return nil, fmt.Errorf("unknown OS template: %q", os)
 	}
-	return renderTemplate("Dockerfile", tmplStr, cenv)
+	return renderTemplate("Dockerfile", dockerfileTmpl, dockerfileData{Config: cenv, osSpec: spec})
 }
 
 // Entrypoint returns the static entrypoint script.
