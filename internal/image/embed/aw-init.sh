@@ -277,6 +277,13 @@ export HOME="$AW_HOME"
 
 echo "Initializing shell environment..."
 
+# Values that come from the host go into the file shell-quoted: it is sourced
+# by every shell, so an unquoted path would be re-evaluated each time.
+printf -v _aw_trusted_q '%q' "${HOST_WORKSPACE:-$AW_WORKSPACE}"
+_aw_zellij_export=""
+if [ -n "${ZELLIJ_SOCKET_DIR:-}" ]; then
+  printf -v _aw_zellij_export 'export ZELLIJ_SOCKET_DIR=%q' "$ZELLIJ_SOCKET_DIR"
+fi
 cat > "$AW_ENV_FILE" <<ENVEOF
 if [ -n "\${AW_BASH_ENV_LOADED:-}" ]; then
   return 0
@@ -292,15 +299,13 @@ case ":\${PATH}:" in
   *:$AW_HOME/.local/share/mise/shims:*) ;;
   *) export PATH="$AW_HOME/.local/share/mise/shims:\${PATH}" ;;
 esac
-export MISE_TRUSTED_CONFIG_PATHS="${HOST_WORKSPACE:-$AW_WORKSPACE}"
+export MISE_TRUSTED_CONFIG_PATHS=$_aw_trusted_q
 export MISE_YES=1
 if [ -S /run/container.sock ]; then
   [ -z "\${DOCKER_HOST:-}" ] && export DOCKER_HOST="unix:///run/container.sock"
   [ -z "\${CONTAINER_HOST:-}" ] && export CONTAINER_HOST="unix:///run/container.sock"
 fi
-if [ -n "${ZELLIJ_SOCKET_DIR:-}" ]; then
-  export ZELLIJ_SOCKET_DIR="$ZELLIJ_SOCKET_DIR"
-fi
+$_aw_zellij_export
 if [ -n "\${GITHUB_TOKEN:-}" ] && [ -x "$AW_HOME/.git-credential-token" ]; then
   export GIT_CONFIG_COUNT=1
   export GIT_CONFIG_KEY_0="credential.https://github.com.helper"

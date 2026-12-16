@@ -3,7 +3,12 @@ set -e
 
 . /aw-init.sh
 
-MISE_CMD="export HOME=$AW_HOME && export MISE_DATA_DIR=$AW_HOME/.local/share/mise && export MISE_CONFIG_DIR=$AW_HOME/.config/mise && export MISE_TRUSTED_CONFIG_PATHS=$AW_WORKSPACE && export MISE_YES=1"
+# MISE_CMD and the cd commands below are re-parsed by run_as_user's bash, so
+# the paths are shell-quoted: the workspace is the host path and may contain
+# spaces or shell metacharacters.
+printf -v AW_WORKSPACE_Q '%q' "$AW_WORKSPACE"
+printf -v MISE_CMD 'export HOME=%q && export MISE_DATA_DIR=%q && export MISE_CONFIG_DIR=%q && export MISE_TRUSTED_CONFIG_PATHS=%q && export MISE_YES=1' \
+  "$AW_HOME" "$AW_HOME/.local/share/mise" "$AW_HOME/.config/mise" "$AW_WORKSPACE"
 
 aw_log "Checking workspace packages..."
 AW_PKG_FOUND=0
@@ -25,7 +30,7 @@ if [ -f "$AW_WORKSPACE/mise.toml" ] || [ -f "$AW_WORKSPACE/.mise.toml" ]; then
     fi
     mkdir -p "$AW_HOME/.config/mise"
     echo "Installing tools from mise.toml..."
-    run_as_user "$MISE_CMD && cd \"$AW_WORKSPACE\" && mise install"
+    run_as_user "$MISE_CMD && cd $AW_WORKSPACE_Q && mise install"
     aw_fix_mise_shims "$MISE_CMD"
   fi
   AW_PKG_FOUND=1

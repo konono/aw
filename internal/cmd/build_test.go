@@ -821,8 +821,9 @@ func TestRenderSnapshotScript_MiseInstallInWorkspace(t *testing.T) {
 	}
 
 	for _, want := range []string{
-		`cd \"$WORKSPACE\" && mise install`,
-		`export MISE_TRUSTED_CONFIG_PATHS=$WORKSPACE`,
+		`printf -v WORKSPACE_Q '%q' "$WORKSPACE"`,
+		`cd $WORKSPACE_Q && mise install`,
+		`export MISE_TRUSTED_CONFIG_PATHS=%q`,
 		`if [ -f "$WORKSPACE/mise.lock" ]; then
       MISE_LOCK_ENV="export MISE_LOCKED=1"
     else

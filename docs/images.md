@@ -21,11 +21,11 @@ aw claude
 ghcr.io/konono/aw-<tool>:<version>-<os>
 
 # 例:
-ghcr.io/konono/aw-claude:3.5.0-debian12
-ghcr.io/konono/aw-claude:3.5.0-debian13
-ghcr.io/konono/aw-claude:3.5.0-ubi9
-ghcr.io/konono/aw-codex:3.5.0-ubuntu2604
-ghcr.io/konono/aw-cursor:3.5.0-ubi10
+ghcr.io/konono/aw-claude:7.2.0-debian12
+ghcr.io/konono/aw-claude:7.2.0-debian13
+ghcr.io/konono/aw-claude:7.2.0-ubi9
+ghcr.io/konono/aw-codex:7.2.0-ubuntu2604
+ghcr.io/konono/aw-cursor:7.2.0-ubi10
 ```
 
 ツール: `claude`, `codex`, `opencode`, `cursor`
@@ -35,7 +35,7 @@ OS: `debian13`（デフォルト）, `debian12`, `ubuntu2604`, `ubi9`, `ubi10`
 
 | タグ | 説明 |
 |------|------|
-| `<version>-debian13` | バージョン + OS 固定 (e.g. `3.5.0-debian13`) |
+| `<version>-debian13` | バージョン + OS 固定 (e.g. `7.2.0-debian13`) |
 | `<version>` | バージョン固定、デフォルト OS |
 | `debian13` | 最新版 + OS 固定 |
 | `latest` | 最新版 + デフォルト OS |
@@ -70,27 +70,38 @@ profiles:
 
 - `image:` が設定されている（カスタムイメージ優先）
 - `dockerfile:` が設定されている（カスタム Dockerfile 優先）
-- `packages:` でパッケージが追加されている
 - `build_env:` でビルド引数が設定されている
 - `ca_cert:` で CA 証明書が設定されている
 - `container_user:` が `agent` 以外に設定されている
-- ワークスペースの `packages.txt` にパッケージがある
+- `kubernetes.session_log: true` が設定されている（pty-logger が必要なため）
 - `image_pull_policy: build` が設定されている
+
+`packages:` とワークスペースの `packages.txt` は対象外です。通常の起動では公式イメージを使い、足りない OS パッケージを起動時にインストールします。`aw build` ではテンプレートからビルドしてパッケージをイメージに焼き込みます。
 
 > **Note:** gh CLI と mise は公式イメージを含む全イメージにプリインストールされています。`gh_token: true` はカスタムビルドのトリガーにはなりません — 実行時の `GITHUB_TOKEN` 環境変数注入のみを制御します。
 
 ## カスタマイズが必要な場合
 
-追加パッケージや CA 証明書が必要な場合は、テンプレートからのビルドが自動的に選択されます:
+CA 証明書などイメージへの焼き込みが必要な設定がある場合は、テンプレートからのビルドが自動的に選択されます:
 
 ```yaml
 profiles:
   claude-custom:
     launch: claude
+    ca_cert: ~/certs/corp-ca.pem
+    # → 公式イメージは使われず、テンプレートからビルド
+```
+
+追加パッケージだけなら公式イメージのまま使えます:
+
+```yaml
+profiles:
+  claude-tools:
+    launch: claude
     packages:
       - jq
       - tree
-    # → 公式イメージは使われず、テンプレートからビルド
+    # → 公式イメージを使い、起動時に jq と tree をインストール
 ```
 
 または `image_pull_policy: build` で明示的にビルドを強制できます:

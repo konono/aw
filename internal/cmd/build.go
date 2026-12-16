@@ -315,7 +315,7 @@ func hasBuildInputs(ec *pipeline.ExecutionContext, includes []profile.BuildInclu
 	}
 	// Everything that forces a template build is a build input too. Deferring
 	// to the same predicate the image resolution uses keeps ca_cert,
-	// container_user and mount_zellij profiles from falling through to the
+	// build_env and container_user profiles from falling through to the
 	// official image, which has none of those customizations.
 	return stage.HasBuildCustomizations(ec)
 }
