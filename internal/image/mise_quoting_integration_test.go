@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -80,15 +79,4 @@ func TestIntegration_MiseWorkspaceQuoting(t *testing.T) {
 			t.Errorf("ZELLIJ_SOCKET_DIR should come back unchanged:\n%s", got)
 		}
 	})
-}
-
-// hasLine reports whether out has a line equal to want, ignoring surrounding
-// space. The entrypoint echoes the command first, so substrings would match it.
-func hasLine(out, want string) bool {
-	for _, l := range strings.Split(out, "\n") {
-		if strings.TrimSpace(l) == want {
-			return true
-		}
-	}
-	return false
 }

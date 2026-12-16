@@ -12,6 +12,7 @@ on:
       - 'internal/toolinfo/**'
       - 'internal/launcher/**'
       - 'internal/profile/**'
+      - 'internal/reaper/**'
       - '.goreleaser.yml'
       - '.github/workflows/integration.yml'
       - '.release-please-manifest.json'
@@ -25,6 +26,7 @@ on:
       - 'internal/toolinfo/**'
       - 'internal/launcher/**'
       - 'internal/profile/**'
+      - 'internal/reaper/**'
       - '.goreleaser.yml'
       - '.github/workflows/integration.yml'
       - '.release-please-manifest.json'
@@ -63,7 +65,11 @@ jobs:
         with:
           go-version: '1.25'
       - name: Run smoke tests
-        run: go test -v -tags integration -timeout 10m ./internal/image/ -run "TestIntegration_Smoke|TestIntegration_ContainerLaunchFlags|TestIntegration_MiseWorkspaceQuoting"
+        run: go test -v -tags integration -timeout 10m ./internal/image/ -run "TestIntegration_Smoke|TestIntegration_ContainerLaunchFlags|TestIntegration_SSHKeysNotCommitted|TestIntegration_MiseWorkspaceQuoting"
+        env:
+          CONTAINER_RUNTIME: ${{ matrix.runtime }}
+      - name: Run reaper dump test
+        run: go test -v -tags integration -timeout 5m ./internal/reaper/ -run "TestIntegration_CollectDumpRedactsEnv"
         env:
           CONTAINER_RUNTIME: ${{ matrix.runtime }}
 

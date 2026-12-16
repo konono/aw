@@ -465,7 +465,7 @@ func TestIntegration_ContainerLaunchFlags(t *testing.T) {
 
 func TestIntegration_AllOSTemplatesHaveDockerfile(t *testing.T) {
 	for _, os := range allOSTemplates {
-		if _, ok := dockerfileTmpls[os]; !ok {
+		if _, ok := osSpecs[os]; !ok {
 			t.Errorf("no Dockerfile for OS template %q", os)
 		}
 	}
