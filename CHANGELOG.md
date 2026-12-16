@@ -6,6 +6,32 @@
 
 * `launch: zellij` and the `zellij:` profile section are no longer supported. Use `launch: shell`, `launch: claude`, or another supported launcher instead. For multi-pane layouts, run [zellij](https://zellij.dev) externally.
 
+## [8.0.0](https://github.com/konono/aw/compare/v7.2.0...v8.0.0) (2026-12-16)
+
+
+### ⚠ BREAKING CHANGES
+
+* **docker:** keep runtime environment values off CLI arguments ([#237](https://github.com/konono/aw/issues/237))
+
+### Features
+
+* **cmd:** add aw init dockerfile ([#226](https://github.com/konono/aw/issues/226)) ([d6e035d](https://github.com/konono/aw/commit/d6e035d9e281ce50d5d1283b716f1b93a1e3ef66))
+* **stage:** apply profile settings to custom Dockerfile images ([#224](https://github.com/konono/aw/issues/224)) ([f5e676a](https://github.com/konono/aw/commit/f5e676a3635b5ded629cd5458a44d17664133ece))
+* **stage:** warn when the launched profile pins an older official image ([#221](https://github.com/konono/aw/issues/221)) ([de956ee](https://github.com/konono/aw/commit/de956eec9f9da33b30b67b076d7d53cdeedcfb63))
+
+
+### Bug Fixes
+
+* **auth:** build the auth image from the image settings in defaults ([#230](https://github.com/konono/aw/issues/230)) ([ec9f4d4](https://github.com/konono/aw/commit/ec9f4d4663a9dca16aa3aba4d8b34f661ddfc504))
+* **ci:** pass zellij and panecom versions to PR preview image builds ([#228](https://github.com/konono/aw/issues/228)) ([73446e3](https://github.com/konono/aw/commit/73446e341081821310cf1f2461dd9b90b9d35e83))
+* **docker:** keep runtime environment values off CLI arguments ([#237](https://github.com/konono/aw/issues/237)) ([36a0082](https://github.com/konono/aw/commit/36a0082b81da60bdcd6a7d51e07505ed87396e69))
+* **image:** keep mounted SSH keys out of saved images ([#227](https://github.com/konono/aw/issues/227)) ([846e79e](https://github.com/konono/aw/commit/846e79e1d6c4bc4916192bcabe2bdab7916755d8))
+* **image:** quote the workspace path in shell strings the container re-parses ([#236](https://github.com/konono/aw/issues/236)) ([4ecc332](https://github.com/konono/aw/commit/4ecc33274d5d83edcf5583aa11a3429bbd0455c7))
+* **manifest:** require an image when the profile needs a custom one ([#232](https://github.com/konono/aw/issues/232)) ([bf9180f](https://github.com/konono/aw/commit/bf9180fb2e57596974d6de643d9858a687f71475))
+* **reaper:** keep failure dumps owner-only and redact inspect env ([#234](https://github.com/konono/aw/issues/234)) ([1a77d83](https://github.com/konono/aw/commit/1a77d835db7ff3fa0f4627b0690e040d1da2bea4))
+* **save:** keep runtime env out of saved images and confirm on Docker's classic store ([#231](https://github.com/konono/aw/issues/231)) ([c8a03bd](https://github.com/konono/aw/commit/c8a03bdb5590bbeb476465a69080e98b2054b947))
+* **stage:** stop aw build and aw auth from starting unused host setup ([#229](https://github.com/konono/aw/issues/229)) ([891d236](https://github.com/konono/aw/commit/891d236a81a4ceb33795e29f38d7d068aefc20e7))
+
 ## [7.2.0](https://github.com/konono/aw/compare/v7.1.1...v7.2.0) (2026-12-15)
 
 
