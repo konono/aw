@@ -328,7 +328,7 @@ aw save                    # fzf でコンテナを選択 → commit → .aw.yml
 
 元イメージの値に改行が含まれる場合など、commit の変更として正確に書けない値があるときや、環境変数を取得できないときは、commit せずにエラーで止めます。
 
-**Docker の classic image store では確認が入ります。** classic store の `docker commit` は、コンテナの元の設定を値ごとイメージの `container_config` に記録します。上の復元はここには届かないため、`docker save` や registry への push でイメージを受け取った人は起動時の値を読めます。`aw save` は commit の前に `docker info` でイメージストアを調べ、containerd image store（`DriverStatus` に `driver-type` = `io.containerd.snapshotter.v1`）でない場合や判定できない場合に、残る変数の名前（値は表示しません）、危険な理由、代替策を表示して `Save anyway with these values in the image? [y/N]` と確認します。`y` 以外の回答・入力なし・端末でない実行では commit せずに中止します。回答は記憶されません。`y` で続けた場合も `Config.Env` の復元は行いますが、`container_config` には元の値が残ります。
+**Docker の classic image store では確認が入ります。** classic store の `docker commit` は、コンテナの元の設定を値ごとイメージの `container_config` に記録します。上の復元はここには届かないため、`docker save` や registry への push でイメージを受け取った人は起動時の値を読めます。aw は classic store での `aw save` を推奨しません。`aw save` は commit の前にイメージストアを調べます。Podman（`container_runtime: podman`、または `docker version` の Server に `Podman Engine` がある docker CLI）は対象外です。それ以外は `docker info` で判定し、containerd image store（`DriverStatus` に `driver-type` = `io.containerd.snapshotter.v1`）でない場合や判定できない場合に、残る変数の名前（値は表示しません）、危険な理由、代替策を表示して `Save anyway with these values in the image? [y/N]` と確認します。`y` 以外の回答・入力なし・端末でない実行では commit せずに中止します。回答は記憶されません。`y` で続けた場合も `Config.Env` の復元は行いますが、`container_config` には元の値が残ります。
 
 代替策:
 

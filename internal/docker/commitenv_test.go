@@ -1,6 +1,10 @@
 package docker
 
 import (
+	"context"
+	"os"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -138,5 +142,67 @@ func TestRuntimeEnvNames(t *testing.T) {
 	}
 	if _, err := RuntimeEnvNames(CommitEnv{Container: []string{"=SECRET"}}); err == nil || strings.Contains(err.Error(), "SECRET") {
 		t.Errorf("malformed entry: err = %v", err)
+	}
+}
+
+func TestIsPodmanEngine(t *testing.T) {
+	tests := []struct {
+		name string
+		out  string
+		want bool
+	}{
+		// docker CLI 29.9.2 connected to Podman 5.7.1 (podman machine)
+		{"podman engine", `[{"Name":"Podman Engine","Version":"5.7.1"},{"Name":"Conmon"},{"Name":"Engine","Version":"5.7.1"}]` + "\n", true},
+		{"docker engine", `[{"Name":"Engine","Version":"29.4.2"},{"Name":"containerd"},{"Name":"runc"}]`, false},
+		{"null", `null`, false},
+		{"not json", `Podman Engine`, false},
+		{"wrong shape", `{"Name":"Podman Engine"}`, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := IsPodmanEngine([]byte(tt.out)); got != tt.want {
+				t.Errorf("got %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestContainerdImageStore_DockerCLIOnPodman runs ContainerdImageStore against
+// a fake docker CLI to check which answer each command combination gives.
+func TestContainerdImageStore_DockerCLIOnPodman(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fake CLI is a shell script")
+	}
+	tests := []struct {
+		name    string
+		version string // stdout of `docker version`; "fail" exits 1
+		info    string // stdout of `docker info`; "fail" exits 1
+		want    bool
+		wantErr bool
+	}{
+		{"podman engine skips docker info", `[{"Name":"Podman Engine"}]`, "fail", true, false},
+		{"docker engine classic", `[{"Name":"Engine"}]`, `[["Backing Filesystem","extfs"]]`, false, false},
+		{"docker engine containerd", `[{"Name":"Engine"}]`, `[["driver-type","io.containerd.snapshotter.v1"]]`, true, false},
+		{"version fails, info decides", "fail", `[["driver-type","io.containerd.snapshotter.v1"]]`, true, false},
+		{"both fail", "fail", "fail", false, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			for name, out := range map[string]string{"version": tt.version, "info": tt.info} {
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(out), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			script := "#!/bin/sh\nf=\"" + dir + "/$1\"\n[ \"$(cat \"$f\")\" = fail ] && exit 1\ncat \"$f\"\n"
+			bin := filepath.Join(dir, "docker")
+			if err := os.WriteFile(bin, []byte(script), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			got, err := (&ShellClient{DockerPath: bin}).ContainerdImageStore(context.Background())
+			if (err != nil) != tt.wantErr || got != tt.want {
+				t.Errorf("got %v, %v; want %v, error %v", got, err, tt.want, tt.wantErr)
+			}
+		})
 	}
 }

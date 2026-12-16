@@ -369,7 +369,8 @@ func printRuntimeEnvWarning(w io.Writer, names []string, storeErr error) {
 		fmt.Fprintf(&b, "Warning: could not tell which Docker image store is in use (%v).\n", storeErr)
 		fmt.Fprintln(&b, "         If it is the classic store, the saved image keeps the values below.")
 	} else {
-		fmt.Fprintln(&b, "Warning: Docker is using the classic image store.")
+		fmt.Fprintln(&b, "Warning: Docker is using the classic image store, which aw does not")
+		fmt.Fprintln(&b, "         recommend for saving containers.")
 	}
 	fmt.Fprintln(&b, "The container was started with these environment variables (values not shown):")
 	for _, n := range names {

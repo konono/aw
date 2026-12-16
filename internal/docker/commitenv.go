@@ -129,9 +129,15 @@ func EnvChange(key, value string) (string, error) {
 // containerd image store. Docker's classic store records the container's
 // original configuration, environment included, in the committed image's
 // container_config, where a commit change cannot reach it. Podman has no
-// such field: a podman runtime reports true without asking.
+// such field: a podman runtime, or a docker CLI connected to a Podman engine,
+// reports true.
 func (c *ShellClient) ContainerdImageStore(ctx context.Context) (bool, error) {
 	if strings.Contains(filepath.Base(c.dockerCmd()), "podman") {
+		return true, nil
+	}
+	// The docker CLI can talk to a Podman engine (podman machine, a Podman
+	// socket); Podman stores commits the same way whichever client asks.
+	if out, err := exec.CommandContext(ctx, c.dockerCmd(), "version", "--format", "{{json .Server.Components}}").Output(); err == nil && IsPodmanEngine(out) {
 		return true, nil
 	}
 	out, err := exec.CommandContext(ctx, c.dockerCmd(), "info", "--format", "{{json .DriverStatus}}").Output()
@@ -139,6 +145,22 @@ func (c *ShellClient) ContainerdImageStore(ctx context.Context) (bool, error) {
 		return false, fmt.Errorf("reading the docker image store: %w", err)
 	}
 	return ParseContainerdImageStore(out)
+}
+
+// IsPodmanEngine reports whether `docker version --format
+// '{{json .Server.Components}}'` names a "Podman Engine" component. Output it
+// cannot parse counts as not Podman, leaving the decision to docker info.
+func IsPodmanEngine(out []byte) bool {
+	var components []struct{ Name string }
+	if err := json.Unmarshal(bytes.TrimSpace(out), &components); err != nil {
+		return false
+	}
+	for _, c := range components {
+		if c.Name == "Podman Engine" {
+			return true
+		}
+	}
+	return false
 }
 
 // ParseContainerdImageStore reads `docker info --format '{{json .DriverStatus}}'`
