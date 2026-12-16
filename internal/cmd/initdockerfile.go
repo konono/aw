@@ -28,9 +28,9 @@ const defaultInitDockerfilePath = "aw-docker/Dockerfile"
 
 // Run writes a custom Dockerfile scaffold based on the profile's official image.
 func (d *InitDockerfileCmd) Run(parent *InitCmd) error {
-	cfg, err := profile.Load()
+	cfg, err := loadConfig()
 	if err != nil {
-		return fmt.Errorf("loading config: %w", err)
+		return err
 	}
 	name := d.Profile
 	if name == "" {

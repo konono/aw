@@ -15,29 +15,14 @@ import (
 
 // Run generates Kubernetes manifests for a profile.
 func (m *ManifestCmd) Run() error {
-	cfg, err := profile.Load()
-	if err != nil {
-		return fmt.Errorf("loading config: %w", err)
-	}
-
-	if _, ok := cfg.Profiles[m.ProfileName]; !ok {
-		return fmt.Errorf("profile %q not found", m.ProfileName)
-	}
-	p, err := profile.ConfirmProjectTrust(cfg, m.ProfileName)
+	cfg, err := loadConfig()
 	if err != nil {
 		return err
 	}
-
-	if p.Environment != profile.EnvironmentContainer {
-		return fmt.Errorf("profile %q uses environment: %s (manifest requires environment: container)", m.ProfileName, p.Environment)
-	}
-
-	// Validate only the profile being rendered (see BuildCmd.Run).
-	if err := profile.Validate(p); err != nil {
-		return fmt.Errorf("profile %q: %w", m.ProfileName, err)
-	}
-	if err := profile.ResolveEnvFile(&p); err != nil {
-		return fmt.Errorf("profile %q: %w", m.ProfileName, err)
+	// Only the profile being rendered is validated (see BuildCmd.Run).
+	p, err := loadCommandProfile(cfg, m.ProfileName, profileLoadOpts{containerFor: "manifest", invalidPrefix: "profile", resolveEnvFile: true})
+	if err != nil {
+		return err
 	}
 
 	homeDir, err := os.UserHomeDir()

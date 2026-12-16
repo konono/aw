@@ -36,27 +36,16 @@ func (b *BuildCmd) Run() error {
 		return err
 	}
 
-	cfg, err := profile.Load()
-	if err != nil {
-		return fmt.Errorf("loading config: %w", err)
-	}
-
-	if _, ok := cfg.Profiles[b.ProfileName]; !ok {
-		return fmt.Errorf("profile %q not found", b.ProfileName)
-	}
-	p, err := profile.ConfirmProjectTrust(cfg, b.ProfileName)
+	cfg, err := loadConfig()
 	if err != nil {
 		return err
 	}
-
-	if p.Environment != profile.EnvironmentContainer {
-		return fmt.Errorf("profile %q uses environment: %s (build requires environment: container)", b.ProfileName, p.Environment)
-	}
-
-	// Validate only the profile being built, so an unrelated broken profile
-	// does not block the build.
-	if err := profile.Validate(p); err != nil {
-		return fmt.Errorf("profile %q: %w", b.ProfileName, err)
+	// Only the profile being built is validated, so an unrelated broken
+	// profile does not block the build. env_file is not read: the snapshot
+	// container never receives profile env.
+	p, err := loadCommandProfile(cfg, b.ProfileName, profileLoadOpts{containerFor: "build", invalidPrefix: "profile"})
+	if err != nil {
+		return err
 	}
 
 	prepareBuildProfile(&p, b.NoCache)
