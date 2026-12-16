@@ -89,7 +89,7 @@ jobs:
         with:
           go-version: '1.25'
       - name: Run smoke tests
-        run: go test -v -tags integration -timeout 10m ./internal/image/ -run "TestIntegration_Smoke|TestIntegration_ContainerLaunchFlags|TestIntegration_SSHKeysNotCommitted"
+        run: go test -v -tags integration -timeout 10m ./internal/image/ -run "TestIntegration_Smoke|TestIntegration_ContainerLaunchFlags|TestIntegration_SSHKeysNotCommitted|TestIntegration_MiseWorkspaceQuoting"
         env:
           CONTAINER_RUNTIME: ${{ matrix.runtime }}
       - name: Run reaper dump test
