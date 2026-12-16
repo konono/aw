@@ -296,7 +296,7 @@ aw build claude --push --registry ghcr.io/myorg --no-apply
 
 `--no-cache` は `image:` 設定を無視してテンプレートからビルドし、Docker のビルドキャッシュも無効にします。
 
-ただしビルド入力（`dockerfile`、`mise.toml` / `.mise.toml`、`packages.txt`、`packages`、`build_env`、`--include`、`--env`、`--build-arg`、`kubernetes.session_log`）が 1 つもない場合、`aw build` はテンプレートをビルドせず公式イメージをそのまま使います。`--no-cache` を付けてもこの判定は変わりません。
+ただしビルド入力（`dockerfile`、`mise.toml` / `.mise.toml`、`packages.txt`、`packages`、`build_env`、`ca_cert`、`container_user`（`agent` 以外）、`--include`、`--env`、`--build-arg`、`kubernetes.session_log`）が 1 つもない場合、`aw build` はテンプレートをビルドせず公式イメージをそのまま使います。`--no-cache` を付けてもこの判定は変わりません。
 
 > **v4 からの変更:** 非推奨だった `--from-template` は削除されました。`--no-cache` を使ってください。
 
