@@ -131,8 +131,8 @@ func TestRunCaptured_EnvFileAndOutput(t *testing.T) {
 	f.checkEnvTransport()
 	calls := f.calls()
 	// Not auto-removed: the state is read after start, then removed.
-	if len(calls) != 4 || !strings.HasPrefix(calls[0], "create -it --init ") ||
-		calls[1] != "start --attach --interactive cid123" ||
+	if len(calls) != 4 || !strings.HasPrefix(calls[0], "create --init ") ||
+		calls[1] != "start --attach cid123" ||
 		!strings.HasPrefix(calls[2], "inspect ") || calls[3] != "rm -f cid123" {
 		t.Errorf("calls = %q", calls)
 	}

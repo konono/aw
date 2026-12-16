@@ -678,8 +678,8 @@ func (c *ShellClient) RunAttached(ctx context.Context, config RunConfig) error {
 	return err
 }
 
-// RunCaptured is RunAttached without a terminal: it returns the container's
-// combined stdout and stderr. The output of create (the container ID, pull
+// RunCaptured runs config without a terminal (no -it) and returns the
+// container's combined stdout and stderr. The output of create (the container ID, pull
 // progress) is kept out of it; a create failure is returned like a failed
 // `run`, with the CLI's message as output.
 //
@@ -691,13 +691,16 @@ func (c *ShellClient) RunAttached(ctx context.Context, config RunConfig) error {
 // command's result.
 func (c *ShellClient) RunCaptured(ctx context.Context, config RunConfig) ([]byte, error) {
 	var createErr bytes.Buffer
-	id, err := c.createContainer(ctx, config, runMode{interactive: true, initProcess: true}, &createErr)
+	// No -it: there is no terminal to attach. `run -it` without one was
+	// refused by Docker ("cannot attach stdin to a TTY-enabled container"),
+	// and a TTY container started with a non-terminal stdin loses its output.
+	id, err := c.createContainer(ctx, config, runMode{initProcess: true}, &createErr)
 	if err != nil {
 		return createErr.Bytes(), err
 	}
 	defer c.forceRemove(id)
 
-	out, startErr := c.startCommand(ctx, id, true, true).CombinedOutput()
+	out, startErr := c.startCommand(ctx, id, true, false).CombinedOutput()
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}

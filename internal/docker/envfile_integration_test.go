@@ -147,9 +147,11 @@ func snapshotContainers(runtime string) int {
 	return len(strings.Fields(string(out)))
 }
 
-// TestIntegration_StartMatchesRun compares create+start with the `run` it
-// replaces, for the captured (aw auth status) path: same output and exit
-// status, and the container is removed afterwards.
+// TestIntegration_StartMatchesRun compares RunCaptured (aw auth status) with
+// `run --rm --init` without a terminal: same output and exit status, and the
+// container is removed afterwards. (The path used to be `run -it`, which
+// Docker refuses without a terminal, so every status check there read as
+// exit 1.)
 func TestIntegration_StartMatchesRun(t *testing.T) {
 	runtime := requireRuntime(t)
 	c := NewShellClient(runtime)
@@ -171,7 +173,7 @@ func TestIntegration_StartMatchesRun(t *testing.T) {
 				Labels:    map[string]string{"aw.inttest": "start-matches-run"},
 			}
 
-			oldArgs := []string{"run", "-it", "--rm", "--init", "--label", "aw.inttest=start-matches-run",
+			oldArgs := []string{"run", "--rm", "--init", "--label", "aw.inttest=start-matches-run",
 				"-e", "SECRET=x", integrationImage, "sh", "-c", tc.script}
 			oldOut, oldErr := exec.CommandContext(ctx, runtime, oldArgs...).CombinedOutput()
 			newOut, newErr := c.RunCaptured(ctx, config)
@@ -181,7 +183,7 @@ func TestIntegration_StartMatchesRun(t *testing.T) {
 			if exitCode(oldErr) != exitCode(newErr) {
 				t.Errorf("exit status: run %d, start %d", exitCode(oldErr), exitCode(newErr))
 			}
-			if normalize(oldOut) != normalize(newOut) {
+			if string(oldOut) != string(newOut) {
 				t.Errorf("output differs: run %q, start %q", oldOut, newOut)
 			}
 
@@ -205,19 +207,6 @@ func exitCode(err error) int {
 	return -1
 }
 
-// normalize drops CRs (a TTY turns "\n" into "\r\n" for both paths alike)
-// and the CLI's own non-terminal warning, which podman run prints and podman
-// start does not; it is not container output.
-func normalize(b []byte) string {
-	var lines []string
-	for _, line := range strings.Split(strings.ReplaceAll(string(b), "\r", ""), "\n") {
-		if strings.Contains(line, "input device is not a TTY") {
-			continue
-		}
-		lines = append(lines, line)
-	}
-	return strings.Join(lines, "\n")
-}
 
 // TestIntegration_CapturedStartFailure: a user missing from the image makes
 // start fail before the container runs; RunCaptured must report that as an
