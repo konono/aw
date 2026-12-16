@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -156,12 +157,14 @@ func TestIntegration_StartMatchesRun(t *testing.T) {
 	runtime := requireRuntime(t)
 	c := NewShellClient(runtime)
 	for _, tc := range []struct {
-		name   string
-		script string
+		name     string
+		script   string
+		wantCode int
+		wantOuts []string // accepted outputs: stdout and stderr arrive in no fixed order
 	}{
-		{"success", "echo out; echo err >&2"},
-		{"exit 1", "echo not logged in; exit 1"},
-		{"exit 7", "exit 7"},
+		{"success", "echo out; echo err >&2", 0, []string{"out\nerr\n", "err\nout\n"}},
+		{"exit 1", "echo not logged in; exit 1", 1, []string{"not logged in\n"}},
+		{"exit 7", "exit 7", 7, []string{""}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
@@ -180,11 +183,13 @@ func TestIntegration_StartMatchesRun(t *testing.T) {
 
 			t.Logf("run:   err=%v out=%q", oldErr, oldOut)
 			t.Logf("start: err=%v out=%q", newErr, newOut)
-			if exitCode(oldErr) != exitCode(newErr) {
-				t.Errorf("exit status: run %d, start %d", exitCode(oldErr), exitCode(newErr))
+			// Direct expectations first, so both paths failing the same way
+			// cannot pass.
+			if exitCode(newErr) != tc.wantCode || !slices.Contains(tc.wantOuts, string(newOut)) {
+				t.Errorf("start: exit %d output %q, want exit %d output one of %q", exitCode(newErr), newOut, tc.wantCode, tc.wantOuts)
 			}
-			if string(oldOut) != string(newOut) {
-				t.Errorf("output differs: run %q, start %q", oldOut, newOut)
+			if exitCode(oldErr) != tc.wantCode || !slices.Contains(tc.wantOuts, string(oldOut)) {
+				t.Errorf("run: exit %d output %q, want exit %d output one of %q", exitCode(oldErr), oldOut, tc.wantCode, tc.wantOuts)
 			}
 
 			out, _ := exec.Command(runtime, "ps", "-a", "--filter", "label=aw.inttest=start-matches-run", "--format", "{{.Names}}").Output()
