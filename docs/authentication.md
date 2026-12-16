@@ -14,6 +14,8 @@ aw auth logout claude      # ログアウト
 aw login claude            # aw auth login claude の短縮形
 ```
 
+`--profile` なしの場合はコンテナ（OS 未指定時は Debian 13）で実行し、`defaults` のイメージ関連設定（`os` / `image` / `dockerfile` / `image_pull_policy` / `container_runtime` / `container_user` / `ca_cert` / `build_env`）だけを引き継ぎます。
+
 `--profile <name>` を付けると、特定プロファイルの env / mounts / runtime を使って認証を実行できます。
 
 > **注意:** `auth` は token や API key を YAML に保存する場所ではありません。

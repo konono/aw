@@ -39,12 +39,15 @@ For OpenShift validation (optional):
 aw manifest <profile> --name test | oc apply --dry-run=client -f -
 ```
 
-### Dockerfile template changes (`internal/image/embed/Dockerfile.*.tmpl`)
+### Dockerfile template changes (`internal/image/embed/Dockerfile.tmpl`)
 
-Unit tests + integration Smoke:
+Unit tests + integration Smoke. The rendered Dockerfile of every OS and
+variant is pinned in `internal/image/testdata/dockerfile/*.golden`; an
+intended change shows up there (rewrite with `-update` and review the diff):
 
 ```bash
 go test ./...
+go test ./internal/image/ -run Golden -update   # only for intended output changes
 go test -v -tags integration -timeout 10m ./internal/image/ -run TestIntegration_Smoke
 ```
 
@@ -120,7 +123,8 @@ podman images | grep aw-container
 
 AI tools are installed via standalone installers (curl-based install scripts),
 giving a ~400 MB image. Templates live in `internal/image/embed/`:
-`Dockerfile.<os>.tmpl`, rendered by `embed.go` via `RenderDockerfile(os, cenv)`,
+`Dockerfile.tmpl` (one template for every OS; `osSpecs` in `embed.go` sets the
+base image and apt vs dnf), rendered via `RenderDockerfile(os, cenv)`,
 plus the runtime scripts `entrypoint.sh`, `aw-init.sh` and `aw-deps.sh`, which
 are embedded as static files and copied into the image.
 `Dockerfile.overlay.tmpl` layers profile settings (`ca_cert`, `packages`,
