@@ -38,6 +38,15 @@ type DockerStage struct {
 	// and aw auth reuse this stage, and warning there would point at the
 	// wrong fix or at a profile the user is not launching.
 	WarnStaleImage bool
+
+	// SkipHostFeatures leaves out the host-side setup for the container: the
+	// SSH agent tunnel, the zellij relay, container socket detection and gh
+	// token detection. aw auth sets it; its one-shot container uses none of
+	// them, and the processes started would never be cleaned up.
+	SkipHostFeatures bool
+
+	// hostSetup stands in for setupContainerFeatures in tests.
+	hostSetup func(ec *pipeline.ExecutionContext) (sshAuthSock, containerSockPath string)
 }
 
 // NewDockerStage creates a DockerStage with default implementations.
@@ -51,6 +60,77 @@ func NewDockerStage() *DockerStage {
 func (s *DockerStage) Name() string { return "container" }
 
 func (s *DockerStage) Run(ctx context.Context, ec *pipeline.ExecutionContext) error {
+	if err := s.ResolveImage(ctx, ec); err != nil {
+		return err
+	}
+	cenv := ec.ContainerEnv
+
+	tool := ec.Profile.EffectiveTool()
+	toolStageDir, toolContainerDir, err := s.syncToolConfig(ec, tool, cenv)
+	if err != nil {
+		return err
+	}
+
+	extraMounts := s.buildExtraMounts(ec)
+	// Placed ahead of the user's mounts so a mount of their own on the same
+	// path still wins.
+	projectsMounts, err := claudeProjectsMounts(ec, tool, toolStageDir, toolContainerDir)
+	if err != nil {
+		return fmt.Errorf("share_claude_projects: %w", err)
+	}
+	extraMounts = append(projectsMounts, extraMounts...)
+	var sshAuthSock, containerSockPath string
+	if !s.SkipHostFeatures {
+		setup := s.hostSetup
+		if setup == nil {
+			setup = s.setupContainerFeatures
+		}
+		sshAuthSock, containerSockPath = setup(ec)
+	}
+
+	if err := appendContainerContext(toolStageDir, ec); err != nil {
+		fmt.Fprintf(os.Stderr, "Warning: appending container context: %v\n", err)
+	}
+
+	sshAgentFwd := ec.Profile.EffectiveSSHAgentForwarding()
+	mounts, err := s.MountBuilder.BuildMounts(mount.MountOptions{
+		HomeDir:            ec.HomeDir,
+		WorkDir:            ec.WorkDir,
+		ContainerHome:      cenv.Home,
+		ToolStageDir:       toolStageDir,
+		ToolContainerDir:   toolContainerDir,
+		MountGH:            ec.Profile.EffectiveMountGH(),
+		MountSSH:           ec.Profile.EffectiveMountSSH(),
+		SSHAgentForwarding: sshAgentFwd && !s.SkipHostFeatures,
+		SSHAuthSock:        sshAuthSock,
+		MountContainerSock: ec.Profile.EffectiveMountContainerSock() && !s.SkipHostFeatures,
+		ContainerSockPath:  containerSockPath,
+		ExtraMounts:        extraMounts,
+	})
+	if err != nil {
+		return fmt.Errorf("building mounts: %w", err)
+	}
+
+	// spc_t grants connectto permissions for socket mounts (SSH agent,
+	// container runtime) where container_t lacks connectto to
+	// unconfined_t, and file access when :z can't be applied (home
+	// directory). label=disable is NOT used because it breaks overlay
+	// flock on RHEL10.
+	if ec.SSHAgentReady || ec.ContainerSockReady || filepath.Clean(ec.WorkDir) == filepath.Clean(ec.HomeDir) {
+		ec.DockerSecurityOpts = append(ec.DockerSecurityOpts, "label=type:spc_t")
+	}
+
+	ec.DockerMounts = mounts
+	ec.DockerCapAdd = append(ec.DockerCapAdd, "AUDIT_WRITE")
+
+	return nil
+}
+
+// ResolveImage makes the profile's image available and sets ec.DockerImage
+// and ec.ContainerEnv; resolving may also clear an unusable pinned image from
+// ec.Profile. It does no config staging, mount building or host setup, so aw
+// build can use it before its own snapshot run. Run starts with it.
+func (s *DockerStage) ResolveImage(ctx context.Context, ec *pipeline.ExecutionContext) error {
 	if s.DockerClient == nil {
 		s.DockerClient = docker.NewShellClient(ec.Profile.EffectiveContainerRuntime())
 	}
@@ -72,59 +152,7 @@ func (s *DockerStage) Run(ctx context.Context, ec *pipeline.ExecutionContext) er
 	if err != nil {
 		return err
 	}
-
-	tool := ec.Profile.EffectiveTool()
-	toolStageDir, toolContainerDir, err := s.syncToolConfig(ec, tool, cenv)
-	if err != nil {
-		return err
-	}
-
-	extraMounts := s.buildExtraMounts(ec)
-	// Placed ahead of the user's mounts so a mount of their own on the same
-	// path still wins.
-	projectsMounts, err := claudeProjectsMounts(ec, tool, toolStageDir, toolContainerDir)
-	if err != nil {
-		return fmt.Errorf("share_claude_projects: %w", err)
-	}
-	extraMounts = append(projectsMounts, extraMounts...)
-	sshAuthSock, containerSockPath := s.setupContainerFeatures(ec)
-
-	if err := appendContainerContext(toolStageDir, ec); err != nil {
-		fmt.Fprintf(os.Stderr, "Warning: appending container context: %v\n", err)
-	}
-
-	sshAgentFwd := ec.Profile.EffectiveSSHAgentForwarding()
-	mounts, err := s.MountBuilder.BuildMounts(mount.MountOptions{
-		HomeDir:            ec.HomeDir,
-		WorkDir:            ec.WorkDir,
-		ContainerHome:      cenv.Home,
-		ToolStageDir:       toolStageDir,
-		ToolContainerDir:   toolContainerDir,
-		MountGH:            ec.Profile.EffectiveMountGH(),
-		MountSSH:           ec.Profile.EffectiveMountSSH(),
-		SSHAgentForwarding: sshAgentFwd,
-		SSHAuthSock:        sshAuthSock,
-		MountContainerSock: ec.Profile.EffectiveMountContainerSock(),
-		ContainerSockPath:  containerSockPath,
-		ExtraMounts:        extraMounts,
-	})
-	if err != nil {
-		return fmt.Errorf("building mounts: %w", err)
-	}
-
-	// spc_t grants connectto permissions for socket mounts (SSH agent,
-	// container runtime) where container_t lacks connectto to
-	// unconfined_t, and file access when :z can't be applied (home
-	// directory). label=disable is NOT used because it breaks overlay
-	// flock on RHEL10.
-	if ec.SSHAgentReady || ec.ContainerSockReady || filepath.Clean(ec.WorkDir) == filepath.Clean(ec.HomeDir) {
-		ec.DockerSecurityOpts = append(ec.DockerSecurityOpts, "label=type:spc_t")
-	}
-
 	ec.DockerImage = imageName
-	ec.DockerMounts = mounts
-	ec.DockerCapAdd = append(ec.DockerCapAdd, "AUDIT_WRITE")
-
 	return nil
 }
 

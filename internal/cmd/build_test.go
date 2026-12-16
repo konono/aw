@@ -5,9 +5,11 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -819,8 +821,9 @@ func TestRenderSnapshotScript_MiseInstallInWorkspace(t *testing.T) {
 	}
 
 	for _, want := range []string{
-		`cd \"$WORKSPACE\" && mise install`,
-		`export MISE_TRUSTED_CONFIG_PATHS=$WORKSPACE`,
+		`printf -v WORKSPACE_Q '%q' "$WORKSPACE"`,
+		`cd $WORKSPACE_Q && mise install`,
+		`export MISE_TRUSTED_CONFIG_PATHS=%q`,
 		`if [ -f "$WORKSPACE/mise.lock" ]; then
       MISE_LOCK_ENV="export MISE_LOCKED=1"
     else
@@ -1199,4 +1202,170 @@ func TestApplyBuildResultCarriesTrust(t *testing.T) {
 			t.Error("a config whose entire content aw authored should not need approval")
 		}
 	})
+}
+
+// snapshotClient fakes the runtime calls runSnapshot makes.
+type snapshotClient struct {
+	docker.Client
+
+	commitEnv docker.CommitEnv
+	envErr    error
+	changes   [][]string
+	removed   []string
+	runs      []docker.RunConfig
+}
+
+func (s *snapshotClient) RunOneShot(_ context.Context, rc docker.RunConfig) (string, error) {
+	s.runs = append(s.runs, rc)
+	return "aw-snapshot-test", nil
+}
+
+func (s *snapshotClient) InspectCommitEnv(_ context.Context, _ string) (docker.CommitEnv, error) {
+	return s.commitEnv, s.envErr
+}
+
+func (s *snapshotClient) Commit(_ context.Context, _, _ string, changes []string) error {
+	s.changes = append(s.changes, changes)
+	return nil
+}
+
+func (s *snapshotClient) RemoveContainer(_ context.Context, id string) error {
+	s.removed = append(s.removed, id)
+	return nil
+}
+
+// The snapshot image keeps the base image's environment plus the build env;
+// the variables the snapshot container ran with are not committed.
+func TestRunSnapshot_CommitsOnlyImageAndBuildEnv(t *testing.T) {
+	const secret = "AW-RUNTIME-SECRET-MARKER"
+	ec := &pipeline.ExecutionContext{OrigWorkDir: t.TempDir(), DockerImage: "base:1"}
+	client := &snapshotClient{commitEnv: docker.CommitEnv{
+		Container: []string{"PATH=/usr/bin", "AW_INCLUDE_0_DST=" + secret, "BUILD_VAR=from-build"},
+		Image:     []string{"PATH=/usr/bin"},
+	}}
+	envVars := map[string]string{"BUILD_VAR": "from-build"}
+
+	if err := runSnapshot(client, ec, profile.Profile{}, nil, envVars, containerenv.Default(), "aw-build:test"); err != nil {
+		t.Fatal(err)
+	}
+	if len(client.changes) != 1 {
+		t.Fatalf("expected one commit, got %d", len(client.changes))
+	}
+	changes := client.changes[0]
+	for _, want := range []string{`ENV AW_INCLUDE_0_DST=""`, "ENV BUILD_VAR=from-build"} {
+		if !slices.Contains(changes, want) {
+			t.Errorf("changes %q missing %q", changes, want)
+		}
+	}
+	for _, c := range changes {
+		if strings.Contains(c, secret) {
+			t.Errorf("runtime value passed to commit: %q", c)
+		}
+	}
+}
+
+func TestRunSnapshot_CommitEnvFailureAborts(t *testing.T) {
+	for name, client := range map[string]*snapshotClient{
+		"inspect fails": {envErr: errors.New("inspect failed")},
+		"empty name":    {commitEnv: docker.CommitEnv{Container: []string{"=" + secretMarker}}},
+		"no separator":  {commitEnv: docker.CommitEnv{Container: []string{secretMarker}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ec := &pipeline.ExecutionContext{OrigWorkDir: t.TempDir(), DockerImage: "base:1"}
+			err := runSnapshot(client, ec, profile.Profile{}, nil, nil, containerenv.Default(), "aw-build:test")
+			if err == nil {
+				t.Fatal("expected the snapshot to fail")
+			}
+			if strings.Contains(err.Error(), secretMarker) {
+				t.Errorf("error leaks the entry value: %v", err)
+			}
+			if len(client.changes) != 0 {
+				t.Errorf("Commit must not be called, got %v", client.changes)
+			}
+			if len(client.removed) != 1 {
+				t.Errorf("the snapshot container should be removed, got %v", client.removed)
+			}
+		})
+	}
+}
+
+// The snapshot container's config ends up in container_config on Docker's
+// classic image store, which aw save confirms but aw build does not. That
+// holds only while the snapshot container gets no profile env: just the
+// include destinations.
+func TestRunSnapshot_PassesOnlyIncludeDestinations(t *testing.T) {
+	src := filepath.Join(t.TempDir(), "file.txt")
+	if err := os.WriteFile(src, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	p := profile.Profile{Env: map[string]string{"API_KEY": secretMarker}}
+	ec := &pipeline.ExecutionContext{
+		OrigWorkDir: t.TempDir(),
+		DockerImage: "base:1",
+		Profile:     p,
+		EnvVars:     map[string]string{"API_KEY": secretMarker},
+	}
+	includes := []profile.BuildInclude{{Src: src, Dst: "~/file.txt"}}
+	client := &snapshotClient{}
+	if err := runSnapshot(client, ec, p, includes, map[string]string{"BUILD_VAR": "b"}, containerenv.Default(), "aw-build:test"); err != nil {
+		t.Fatal(err)
+	}
+	if len(client.runs) != 1 {
+		t.Fatalf("expected one snapshot run, got %d", len(client.runs))
+	}
+	got := client.runs[0].EnvVars
+	want := map[string]string{"AW_INCLUDE_0_DST": "~/file.txt"}
+	if !maps.Equal(got, want) {
+		t.Errorf("snapshot env = %v, want %v", got, want)
+	}
+}
+
+// buildResolverSpy stands in for the DockerStage aw build resolves its image
+// with, and stops the build right after.
+type buildResolverSpy struct{ calls int }
+
+var errStopBuild = errors.New("stop after resolving the image")
+
+func (b *buildResolverSpy) ResolveImage(_ context.Context, ec *pipeline.ExecutionContext) error {
+	b.calls++
+	return errStopBuild
+}
+
+// With something to bake in, aw build resolves only the image (no staging,
+// mounts or host setup such as the SSH tunnel) before its snapshot run.
+func TestBuildCmd_ResolvesImageOnly(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("APPDATA", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := exec.Command("git", "init", dir).Run(); err != nil {
+		t.Skipf("git init failed: %v", err)
+	}
+	content := "profiles:\n  dev:\n    environment: container\n    launch: claude\n"
+	if err := os.WriteFile(filepath.Join(dir, ".aw.yml"), []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// A workspace file is a build input that needs no project trust.
+	if err := os.WriteFile(filepath.Join(dir, "packages.txt"), []byte("jq\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+
+	spy := &buildResolverSpy{}
+	orig := newBuildImageResolver
+	newBuildImageResolver = func() buildImageResolver { return spy }
+	t.Cleanup(func() { newBuildImageResolver = orig })
+
+	err = (&BuildCmd{ProfileName: "dev"}).Run()
+	if !errors.Is(err, errStopBuild) {
+		t.Fatalf("Run() error = %v, want the spy's error", err)
+	}
+	if spy.calls != 1 {
+		t.Errorf("ResolveImage calls = %d, want 1", spy.calls)
+	}
 }

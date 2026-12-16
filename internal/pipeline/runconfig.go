@@ -41,21 +41,25 @@ func baseEnvVars(userEnvVars map[string]string, tool string, cenv containerenv.C
 }
 
 // AuthRunConfig constructs a minimal RunConfig for one-shot auth commands.
-// Unlike ShellRunConfig/ToolRunConfig, auth omits SSH agent, gh token, skip flags,
-// and security/capability options to match pre-refactor behavior.
+// Unlike ShellRunConfig/ToolRunConfig, auth omits SSH agent, gh token, skip
+// flags and capabilities; aw auth runs DockerStage with SkipHostFeatures, so
+// ec.DockerMounts carries no agent or container socket either. The security
+// options are kept: DockerStage adds the SELinux label a home-directory
+// workspace needs.
 func AuthRunConfig(ec *ExecutionContext, runtime string, tool string, command []string) docker.RunConfig {
 	cenv := authContainerEnv(ec)
 	envVars := baseEnvVars(ec.EnvVars, tool, cenv)
 	envVars["HOST_WORKSPACE"] = platform.ToContainerPath(ec.WorkDir)
 	return docker.RunConfig{
-		ImageName: ec.DockerImage,
-		Mounts:    ec.DockerMounts,
-		EnvVars:   envVars,
-		WorkDir:   platform.ToContainerPath(ec.WorkDir),
-		Command:   command,
-		GroupAdd:  docker.RootGroupAdd(),
-		User:      docker.HostUserID(),
-		Userns:    docker.PodmanUserns(runtime),
+		ImageName:    ec.DockerImage,
+		Mounts:       ec.DockerMounts,
+		EnvVars:      envVars,
+		WorkDir:      platform.ToContainerPath(ec.WorkDir),
+		Command:      command,
+		SecurityOpts: ec.DockerSecurityOpts,
+		GroupAdd:     docker.RootGroupAdd(),
+		User:         docker.HostUserID(),
+		Userns:       docker.PodmanUserns(runtime),
 	}
 }
 

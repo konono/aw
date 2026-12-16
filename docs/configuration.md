@@ -255,6 +255,7 @@ profiles:
 - `timeout` — reaper のタスク実行タイムアウト（秒）。デフォルト `60`、最大 `3600`
 - `keep-container` — `true` の場合、コンテナ終了後も削除せず保持（デバッグ用）。デフォルト `false`
 - `report-retention` — 保持するレポート件数。デフォルト `10`、最大 `100`
+- `collect-logs` — コンテナ終了時に診断情報（`logs`、`inspect` の出力など）を `~/.config/aw/reaper/dumps/` に保存するか。`on_failure`（デフォルト。終了コードが 0 以外のとき）/ `always` / `never`。Unix では保存先のディレクトリとファイルを本人だけがアクセスできる権限（0700 / 0600）で作ります（Windows では ACL を設定しないため、この保証はありません）。`inspect` の出力のうち環境変数の値（`Config.Env`、`KEY=<redacted>`）と起動コマンドの記録（`Config.CreateCommand`）は伏せ字にして保存します。伏せ字になるのはこの 2 つだけで、コマンド引数（`Args` など）やラベルといったほかのフィールドは、秘密が含まれていればそのまま残ります。`logs` にもコンテナ内のツールが出力した内容がそのまま入ります。過去のダンプの内容を遡って伏せ字にはしません。Unix では、reaper が collectDump を実行する際に既存ダンプの権限も補正します（補正失敗はログに記録します）
 
 ```yaml
 profiles:
@@ -271,7 +272,7 @@ profiles:
 
 プロファイルに対する `aw auth ...` の動作と、起動時の認証状態チェック（任意）を制御します。
 
-通常は `aw auth login claude|codex|opencode|cursor` がメインのエントリポイントです。このコマンドはデフォルトの Debian コンテナを使うため、ホストにツールがインストールされていなくても動作します。
+通常は `aw auth login claude|codex|opencode|cursor` がメインのエントリポイントです。このコマンドはコンテナ（OS 未指定時は Debian 13）で実行するため、ホストにツールがインストールされていなくても動作します。`defaults` のイメージ関連設定（`os`、`image`、`dockerfile`、`image_pull_policy`、`container_runtime`、`container_user`、`ca_cert`、`build_env`）は引き継ぎます。`packages`、`env`、`mounts` などは引き継がず、信頼されていないプロジェクトの `image` / `dockerfile` も適用しません。
 
 Codex の場合、`aw auth login codex` はデフォルトで `codex login --device-auth` を実行します。コンテナや Podman machine 内ではブラウザコールバックが不安定なためです。明示的に localhost コールバックフローを使いたい場合のみ `auth.codex.login_mode: browser` を設定してください。
 
@@ -501,7 +502,9 @@ tree
 
 ### `mount_ssh`（任意）
 
-ホストの `~/.ssh` を読み取り専用でコンテナにマウントするかどうか。コンテナのエントリポイントが `/home/agent/.ssh` にコピーしてパーミッションを修正します。フル SSH アクセス（サーバーログイン、鍵ベースの認証など）を提供します。
+ホストの `~/.ssh` を読み取り専用でコンテナにマウントするかどうか。コンテナのエントリポイントが鍵を `/dev/shm`（tmpfs）にコピーしてパーミッションを修正し、`/home/agent/.ssh` からそこへリンクします。フル SSH アクセス（サーバーログイン、鍵ベースの認証など）を提供します。
+
+`/dev/shm` は tmpfs のマウントで、`docker commit` / `podman commit` に含まれないため、`aw save` で保存したイメージに秘密鍵は入りません。`/dev/shm` が書き込み可能な tmpfs としてマウントされていない場合や、空き容量が鍵のサイズに足りない場合は、鍵をコピーせずにエラーで起動を止めます（その場合は `ssh_agent_forwarding` を使ってください）。Docker / Podman のデフォルトの `/dev/shm` は 64MB で、通常の `~/.ssh` には十分です。
 
 省略した場合、トップレベルのデフォルトから継承します。組み込みスターター設定では `false` です。
 
@@ -640,6 +643,30 @@ aw build claude --build-arg GITHUB_TOKEN=$GITHUB_TOKEN
 
 > **Note:** `build_env` および `--build-arg` のキーに `AW_` プレフィックスは使用できません（内部ビルド引数と衝突するため）。
 
+### `ca_cert`（任意）
+
+イメージに登録する CA 証明書（PEM）のパス。社内プロキシなどで TLS を検査する環境向けです。`~` はホームディレクトリに展開され、相対パスは aw を実行したディレクトリからの相対になります（絶対パスか `~` の利用を推奨）。`environment: container` の場合のみ有効。トップレベルに書くと全プロファイルの既定値になります。
+
+```yaml
+ca_cert: ~/certs/corp-ca.pem      # 全プロファイル共通
+
+profiles:
+  claude:
+    environment: container
+    launch: claude
+    ca_cert: ~/certs/team-ca.pem  # プロファイル単位で上書き
+```
+
+どこで登録されるかはイメージの決まり方によって変わります:
+
+- `image` も `dockerfile` も無い場合: 公式イメージは使わず組み込みテンプレートからビルドし、AI ツールのインストール前に `update-ca-certificates`（Debian / Ubuntu）または `update-ca-trust`（UBI）で登録します。証明書の内容はイメージのハッシュに含まれるため、ファイルを差し替えると次回起動時に再ビルドされます。
+- `image` が無く `dockerfile` がある場合: Dockerfile をビルドしたあと、その上に重ねるレイヤーで登録します（[`dockerfile`](#dockerfile任意) 参照）。Dockerfile 自身のビルド中（ベースでのツールのインストールなど）に CA が必要なら、Dockerfile 側で設定してください。
+- `image` がある場合（通常起動）: `dockerfile` があってもそのイメージがそのまま使われ、`ca_cert` によるビルドは行われません。CA が必要ならイメージ自体に含めてください。`aw build` では `image` を無視してビルドするため、上の 2 つのどちらかになります。
+
+### `image_pull_policy`（任意）
+
+公式イメージの取得方法。`auto`（デフォルト）/ `always` / `never` / `build`。`environment: container` の場合のみ有効です。各値の動作は[プレビルドイメージ](images.md#image_pull_policy)を参照してください。
+
 ## 組み込みスターター設定
 
 設定ファイルがない場合、`aw` は組み込みスターター設定が読み込まれたかのように動作します。スターター設定は現在以下を提供します:
@@ -757,6 +784,12 @@ profiles:
             mountPath: /home/agent/.config/gcloud/application_default_credentials.json
             env: GOOGLE_APPLICATION_CREDENTIALS
 ```
+
+### イメージの選び方
+
+`aw manifest` が使うイメージは、`--image` → プロファイルの `image` → 公式イメージの順に決まります。`kubernetes.registry` を指定すると、公式イメージのレジストリ部分だけを置き換えます。
+
+`dockerfile`、`ca_cert`、`container_user`（`agent` 以外）、`build_env`、`kubernetes.session_log` は、ローカル起動ではローカルでビルドしたイメージに焼き込まれる設定です。クラスタはそのイメージを pull できず、公式イメージにはこれらの設定が入っていません。プロファイルの `packages` も同様です。ローカル起動では起動時にインストールしますが、生成される Deployment にはその処理がありません（ワークスペースの `packages.txt` は `aw manifest` では読み込みません）。そのため、これらを設定したプロファイルで `image` も `--image` も無い場合、`aw manifest` はエラーで止まります。先に `aw build <profile> --push --registry <registry>` でイメージを push し、`image:` に設定するか `--image` で指定してください。
 
 ### 利用モード
 

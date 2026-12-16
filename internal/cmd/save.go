@@ -1,12 +1,15 @@
 package cmd
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -14,6 +17,7 @@ import (
 	"github.com/konono/aw/v4/internal/picker"
 	"github.com/konono/aw/v4/internal/platform"
 	"github.com/konono/aw/v4/internal/profile"
+	"golang.org/x/term"
 )
 
 type containerEntry struct {
@@ -76,6 +80,8 @@ func (s *SaveCmd) Run() error {
 type containerSaver interface {
 	InspectContainerEnv(ctx context.Context, containerName, envKey string) (string, error)
 	Commit(ctx context.Context, containerID, imageName string, changes []string) error
+	InspectCommitEnv(ctx context.Context, containerID string) (docker.CommitEnv, error)
+	ContainerdImageStore(ctx context.Context) (bool, error)
 }
 
 func saveSelectedContainer(ctx context.Context, client containerSaver, entry *containerEntry, profileName, imageNameOverride string) error {
@@ -114,8 +120,24 @@ func saveSelectedContainer(ctx context.Context, client containerSaver, entry *co
 		imageName = computeSaveImageName(profileName)
 	}
 
+	// The container was started with aw's environment, secrets included;
+	// the saved image gets the original image's environment back instead.
+	commitEnv, err := client.InspectCommitEnv(ctx, entry.Name)
+	if err != nil {
+		return fmt.Errorf("reading the environment of container %q: %w", entry.Name, err)
+	}
+	restore, err := docker.EnvRestoreChanges(commitEnv, nil)
+	if err != nil {
+		return fmt.Errorf("container %q: %w", entry.Name, err)
+	}
+	changes := append(slices.Clone(commitBaseChanges), restore...)
+
+	if err := confirmRuntimeEnvKept(ctx, client, commitEnv); err != nil {
+		return err
+	}
+
 	fmt.Fprintf(os.Stderr, "Committing container '%s' as '%s'...\n", entry.Name, imageName)
-	if err := client.Commit(ctx, entry.Name, imageName, commitBaseChanges); err != nil {
+	if err := client.Commit(ctx, entry.Name, imageName, changes); err != nil {
 		return fmt.Errorf("committing container: %w", err)
 	}
 
@@ -307,4 +329,91 @@ func loadWorkspaceConfig(workspace string) (*profile.Config, error) {
 	}
 	defer func() { _ = os.Chdir(origDir) }()
 	return profile.LoadQuiet()
+}
+
+// confirmSaveWithEnv asks whether to save although the image will keep the
+// given variables. It is a variable so tests can answer for the user.
+var confirmSaveWithEnv = promptSaveWithEnv
+
+// confirmRuntimeEnvKept stops the save unless the user explicitly agrees
+// when the image store keeps the container's original environment in
+// container_config (Docker's classic store), where restoring Config.Env does
+// not reach. A store that cannot be determined is treated the same way. The
+// answer is not remembered.
+func confirmRuntimeEnvKept(ctx context.Context, client containerSaver, env docker.CommitEnv) error {
+	containerd, storeErr := client.ContainerdImageStore(ctx)
+	if storeErr == nil && containerd {
+		return nil
+	}
+	names, err := docker.RuntimeEnvNames(env)
+	if err != nil {
+		return err
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	printRuntimeEnvWarning(os.Stderr, names, storeErr)
+	ok, err := confirmSaveWithEnv()
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return errors.New("save cancelled: the image would keep the values of the variables listed above")
+	}
+	return nil
+}
+
+func printRuntimeEnvWarning(w io.Writer, names []string, storeErr error) {
+	var b strings.Builder
+	if storeErr != nil {
+		fmt.Fprintf(&b, "Warning: could not tell which Docker image store is in use (%v).\n", storeErr)
+		fmt.Fprintln(&b, "         If it is the classic store, the saved image keeps the values below.")
+	} else {
+		fmt.Fprintln(&b, "Warning: Docker is using the classic image store, which aw does not")
+		fmt.Fprintln(&b, "         recommend for saving containers.")
+	}
+	fmt.Fprintln(&b, "The container was started with these environment variables (values not shown):")
+	for _, n := range names {
+		fmt.Fprintf(&b, "  %q\n", n)
+	}
+	fmt.Fprint(&b, `
+Why this is risky:
+  The classic image store records the container's original settings, these
+  values included, in the saved image (container_config). aw restores the
+  image's own environment, but cannot remove that record. Anyone who gets the
+  image (docker save, a registry push, a copy you hand over) can read the
+  values, API keys included.
+
+Alternatives:
+  - Switch Docker to the containerd image store (Docker Desktop: "Use
+    containerd for pulling and storing images"; Docker Engine:
+    "features": {"containerd-snapshotter": true} in daemon.json). The daemon
+    restarts, and images and containers from the classic store are not
+    visible while it is in use, so this container cannot be saved after
+    switching: recreate it there and redo your changes.
+  - Use Podman. It cannot save existing Docker containers either; recreate
+    the container with Podman.
+  - Start the container without the secret variables (remove them from the
+    profile env) and redo your changes before saving.
+
+`)
+	_, _ = io.WriteString(w, b.String())
+}
+
+func promptSaveWithEnv() (bool, error) {
+	if !term.IsTerminal(int(os.Stdin.Fd())) {
+		return false, errors.New("save cancelled: confirmation is required, but stdin is not a terminal")
+	}
+	fmt.Fprint(os.Stderr, "Save anyway with these values in the image? [y/N] ")
+	return readSaveConfirmation(os.Stdin)
+}
+
+// readSaveConfirmation accepts only a complete line reading "y". A line cut
+// short by EOF or a read error is not an answer, even if it says "y".
+func readSaveConfirmation(r io.Reader) (bool, error) {
+	line, err := bufio.NewReader(r).ReadString('\n')
+	if err != nil {
+		return false, errors.New("save cancelled: no answer")
+	}
+	return strings.TrimSpace(strings.ToLower(line)) == "y", nil
 }

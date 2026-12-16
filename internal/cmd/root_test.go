@@ -242,3 +242,26 @@ func TestBuildStages_EnablesStaleImageWarningOnlyForLaunch(t *testing.T) {
 		t.Error("NewDockerStage() (used by aw build) should not enable WarnStaleImage")
 	}
 }
+
+// aw auth runs a one-shot container that uses no host features, so its
+// DockerStage skips their setup; a launch keeps it.
+func TestBuildStages_SkipHostFeaturesOnlyForAuth(t *testing.T) {
+	p := profile.Profile{Environment: profile.EnvironmentContainer, Launch: profile.LaunchClaude}
+	for _, s := range buildStages(p) {
+		if ds, ok := s.(*stage.DockerStage); ok && ds.SkipHostFeatures {
+			t.Error("launch DockerStage should set up host features")
+		}
+	}
+	found := false
+	for _, s := range buildAuthStages(p, awauth.ActionLogin) {
+		if ds, ok := s.(*stage.DockerStage); ok {
+			found = true
+			if !ds.SkipHostFeatures {
+				t.Error("auth DockerStage should skip host features")
+			}
+		}
+	}
+	if !found {
+		t.Fatal("auth stages have no DockerStage")
+	}
+}

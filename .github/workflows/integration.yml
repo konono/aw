@@ -6,14 +6,27 @@ on:
     paths:
       - 'internal/image/**'
       - 'internal/cmd/initdockerfile*.go'
+      - 'internal/cmd/save*.go'
       - 'internal/cmd/embed/Dockerfile.init.tmpl'
       - 'internal/containerenv/**'
       - 'internal/stage/**'
       - 'internal/toolinfo/**'
       - 'internal/launcher/**'
       - 'internal/profile/**'
-      - 'internal/docker/**'
       - 'internal/auth/**'
+      # Other packages the integration tests compile against
+      # (go list -tags integration -test -deps ./internal/image/).
+      - 'internal/docker/**'
+      - 'internal/envfile/**'
+      - 'internal/gitroot/**'
+      - 'internal/mise/**'
+      - 'internal/mount/**'
+      - 'internal/pathutil/**'
+      - 'internal/pipeline/**'
+      - 'internal/platform/**'
+      - 'internal/reaper/**'
+      - 'go.mod'
+      - 'go.sum'
       - '.goreleaser.yml'
       - '.github/workflows/integration.yml'
       - '.release-please-manifest.json'
@@ -21,14 +34,27 @@ on:
     paths:
       - 'internal/image/**'
       - 'internal/cmd/initdockerfile*.go'
+      - 'internal/cmd/save*.go'
       - 'internal/cmd/embed/Dockerfile.init.tmpl'
       - 'internal/containerenv/**'
       - 'internal/stage/**'
       - 'internal/toolinfo/**'
       - 'internal/launcher/**'
       - 'internal/profile/**'
-      - 'internal/docker/**'
       - 'internal/auth/**'
+      # Other packages the integration tests compile against
+      # (go list -tags integration -test -deps ./internal/image/).
+      - 'internal/docker/**'
+      - 'internal/envfile/**'
+      - 'internal/gitroot/**'
+      - 'internal/mise/**'
+      - 'internal/mount/**'
+      - 'internal/pathutil/**'
+      - 'internal/pipeline/**'
+      - 'internal/platform/**'
+      - 'internal/reaper/**'
+      - 'go.mod'
+      - 'go.sum'
       - '.goreleaser.yml'
       - '.github/workflows/integration.yml'
       - '.release-please-manifest.json'
@@ -67,7 +93,15 @@ jobs:
         with:
           go-version: '1.25'
       - name: Run smoke tests
-        run: go test -v -tags integration -timeout 10m ./internal/image/ -run "TestIntegration_Smoke|TestIntegration_ContainerLaunchFlags"
+        run: go test -v -tags integration -timeout 10m ./internal/image/ -run "TestIntegration_Smoke|TestIntegration_ContainerLaunchFlags|TestIntegration_CommitRestoresImageEnv|TestIntegration_SSHKeysNotCommitted|TestIntegration_MiseWorkspaceQuoting"
+        env:
+          CONTAINER_RUNTIME: ${{ matrix.runtime }}
+      - name: Run aw save test
+        run: go test -v -tags integration -timeout 10m ./internal/cmd/ -run "TestIntegration_SaveRuntimeEnv"
+        env:
+          CONTAINER_RUNTIME: ${{ matrix.runtime }}
+      - name: Run reaper dump test
+        run: go test -v -tags integration -timeout 5m ./internal/reaper/ -run "TestIntegration_CollectDumpRedactsEnv"
         env:
           CONTAINER_RUNTIME: ${{ matrix.runtime }}
       - name: Run env-file transport test

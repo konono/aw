@@ -36,27 +36,16 @@ func (b *BuildCmd) Run() error {
 		return err
 	}
 
-	cfg, err := profile.Load()
-	if err != nil {
-		return fmt.Errorf("loading config: %w", err)
-	}
-
-	if _, ok := cfg.Profiles[b.ProfileName]; !ok {
-		return fmt.Errorf("profile %q not found", b.ProfileName)
-	}
-	p, err := profile.ConfirmProjectTrust(cfg, b.ProfileName)
+	cfg, err := loadConfig()
 	if err != nil {
 		return err
 	}
-
-	if p.Environment != profile.EnvironmentContainer {
-		return fmt.Errorf("profile %q uses environment: %s (build requires environment: container)", b.ProfileName, p.Environment)
-	}
-
-	// Validate only the profile being built, so an unrelated broken profile
-	// does not block the build.
-	if err := profile.Validate(p); err != nil {
-		return fmt.Errorf("profile %q: %w", b.ProfileName, err)
+	// Only the profile being built is validated, so an unrelated broken
+	// profile does not block the build. env_file is not read: the snapshot
+	// container never receives profile env.
+	p, err := loadCommandProfile(cfg, b.ProfileName, profileLoadOpts{containerFor: "build", invalidPrefix: "profile"})
+	if err != nil {
+		return err
 	}
 
 	prepareBuildProfile(&p, b.NoCache)
@@ -93,8 +82,9 @@ func (b *BuildCmd) Run() error {
 	var resultImage string
 
 	if hasBuildInputs(ec, incl, envVars) {
-		dockerStage := stage.NewDockerStage()
-		if err := dockerStage.Run(context.Background(), ec); err != nil {
+		// The snapshot runs its own container, so only the image is needed:
+		// no config staging, mounts or host setup (SSH tunnel and the like).
+		if err := newBuildImageResolver().ResolveImage(context.Background(), ec); err != nil {
 			return err
 		}
 
@@ -314,7 +304,7 @@ func hasBuildInputs(ec *pipeline.ExecutionContext, includes []profile.BuildInclu
 	}
 	// Everything that forces a template build is a build input too. Deferring
 	// to the same predicate the image resolution uses keeps ca_cert,
-	// container_user and mount_zellij profiles from falling through to the
+	// build_env and container_user profiles from falling through to the
 	// official image, which has none of those customizations.
 	return stage.HasBuildCustomizations(ec)
 }
@@ -323,6 +313,14 @@ var commitBaseChanges = []string{
 	`ENTRYPOINT ["/entrypoint.sh"]`,
 	`CMD ["bash"]`,
 }
+
+// buildImageResolver is the part of stage.DockerStage that aw build uses.
+type buildImageResolver interface {
+	ResolveImage(ctx context.Context, ec *pipeline.ExecutionContext) error
+}
+
+// newBuildImageResolver is replaced in tests.
+var newBuildImageResolver = func() buildImageResolver { return stage.NewDockerStage() }
 
 var tagUnsafe = regexp.MustCompile(`[^a-zA-Z0-9._-]`)
 
@@ -420,7 +418,22 @@ func runSnapshot(client docker.Client, ec *pipeline.ExecutionContext, p profile.
 		return fmt.Errorf("snapshot container failed: %w", err)
 	}
 
-	changes := append([]string{}, commitBaseChanges...)
+	// The snapshot ran with its own -e variables; the image keeps only the
+	// base image's environment plus the build env set below on purpose.
+	commitEnv, err := client.InspectCommitEnv(ctx, containerID)
+	if err != nil {
+		_ = client.RemoveContainer(ctx, containerID)
+		return fmt.Errorf("reading the snapshot environment: %w", err)
+	}
+	restore, err := docker.EnvRestoreChanges(commitEnv, func(key string) bool {
+		_, ok := envVars[key]
+		return ok
+	})
+	if err != nil {
+		_ = client.RemoveContainer(ctx, containerID)
+		return fmt.Errorf("snapshot environment: %w", err)
+	}
+	changes := append(slices.Clone(commitBaseChanges), restore...)
 	for _, k := range slices.Sorted(maps.Keys(envVars)) {
 		changes = append(changes, fmt.Sprintf("ENV %s=%s", k, envVars[k]))
 	}

@@ -296,7 +296,7 @@ aw build claude --push --registry ghcr.io/myorg --no-apply
 
 `--no-cache` は `image:` 設定を無視してテンプレートからビルドし、Docker のビルドキャッシュも無効にします。
 
-ただしビルド入力（`dockerfile`、`mise.toml` / `.mise.toml`、`packages.txt`、`packages`、`build_env`、`--include`、`--env`、`--build-arg`、`kubernetes.session_log`）が 1 つもない場合、`aw build` はテンプレートをビルドせず公式イメージをそのまま使います。`--no-cache` を付けてもこの判定は変わりません。
+ただしビルド入力（`dockerfile`、`mise.toml` / `.mise.toml`、`packages.txt`、`packages`、`build_env`、`ca_cert`、`container_user`（`agent` 以外）、`--include`、`--env`、`--build-arg`、`kubernetes.session_log`）が 1 つもない場合、`aw build` はテンプレートをビルドせず公式イメージをそのまま使います。`--no-cache` を付けてもこの判定は変わりません。
 
 > **v4 からの変更:** 非推奨だった `--from-template` は削除されました。`--no-cache` を使ってください。
 
@@ -314,13 +314,33 @@ aw save                    # fzf でコンテナを選択 → commit → .aw.yml
 
 1. docker / podman 両方からコンテナを検索（`--runtime` で限定可能）
 2. `aw-<profile>-<timestamp>` パターンに合致するコンテナを fzf ピッカーで一覧表示（snapshot コンテナは除外）
-3. 選択したコンテナに対して `docker commit` を実行（ENTRYPOINT/CMD を `aw build` と同じ設定にリセット）
+3. 選択したコンテナに対して `docker commit` を実行（ENTRYPOINT/CMD を `aw build` と同じ設定にリセット）。環境変数は元イメージの値に戻します（下記）
 4. コンテナの `HOST_WORKSPACE` 環境変数からワークスペースを特定し、git root のプロジェクト config（`.aw.yml` / `.aw.yaml` / `.agent-workspace.yml`）に `image` と `mise_install: false` を書き込む
 
 `aw save` が `mise_install: false` を書くのは、commit 対象のコンテナが手作業で
 組み上げられたもので、ワークスペースの `mise.toml` と対応付けられないためです。
 指紋による自動判定が使えないので、明示的なオプトアウトを固定します。
 `aw build` が書くのは `image:` だけで、この点が両者で異なります。
+
+### 保存時の環境変数と確認
+
+`docker commit` / `podman commit` は、コンテナ起動時に `-e` で渡された環境変数（プロファイルの `env` の API キーなど）をイメージの設定にそのまま残します。`aw save` と `aw build` のスナップショットは、commit の前にコンテナとその元イメージ（イメージ ID で特定）の環境変数を比べ、元イメージにある変数は元の値に戻し、元イメージに無い変数は空の値にします（commit では変数を削除できないため、変数名は空の値で残ります。空と未設定を区別するプログラムでは挙動が異なる場合があります）。`aw build` の `build_env` / `--env` は意図的に焼き込む値なので、これまでどおりイメージに残ります。次回 `aw` で起動するときは、aw が改めて環境変数を渡します。
+
+元イメージの値に改行が含まれる場合など、commit の変更として正確に書けない値があるときや、環境変数を取得できないときは、commit せずにエラーで止めます。
+
+**Docker の classic image store では確認が入ります。** classic store の `docker commit` は、コンテナの元の設定を値ごとイメージの `container_config` に記録します。上の復元はここには届かないため、`docker save` や registry への push でイメージを受け取った人は起動時の値を読めます。aw は classic store での `aw save` を推奨しません。`aw save` は commit の前にイメージストアを調べます。Podman（`container_runtime: podman`、または `docker version` の Server に `Podman Engine` がある docker CLI）は対象外です。それ以外は `docker info` で判定し、containerd image store（`DriverStatus` に `driver-type` = `io.containerd.snapshotter.v1`）でない場合や判定できない場合に、残る変数の名前（値は表示しません）、危険な理由、代替策を表示して `Save anyway with these values in the image? [y/N]` と確認します。`y` 以外の回答・入力なし・端末でない実行では commit せずに中止します。回答は記憶されません。`y` で続けた場合も `Config.Env` の復元は行いますが、`container_config` には元の値が残ります。
+
+代替策:
+
+- Docker を containerd image store に切り替える（Docker Desktop の「Use containerd for pulling and storing images」、Docker Engine は daemon.json の `"features": {"containerd-snapshotter": true}`）。daemon が再起動し、切替中は classic store のイメージやコンテナが見えなくなるため、いまのコンテナを切替後にそのまま保存することはできません。切替後にコンテナを作り直して作業をやり直してください
+- Podman を使う（既存の Docker コンテナを Podman で保存することはできません。Podman でコンテナを作り直してください）
+- 秘密の変数をプロファイルの `env` から外して起動し直し、作業をやり直してから保存する
+
+確認済みの範囲: Docker 28.0.4（overlay2、classic store）では `container_config` に値が残り、Docker 29.4.2（containerd image store）と Podman では保存したイメージのアーカイブに値が残らないことを CI で確認しています。ほかのバージョンでは未確認です。
+
+`aw build` のスナップショットではこの確認をしません。スナップショット用のコンテナにはプロファイルの `env` を渡さず、`--include` の宛先パス（`AW_INCLUDE_<n>_DST`）だけを渡すためです。ただし classic store ではこれらのパスが `container_config` に残ります。元イメージの値と `build_env` / `--env` の値は、もともと保存の対象です。
+
+この処理が防ぐのは、保存したイメージに起動時の値が残ることだけです（元イメージの値や、コンテナ内のファイルに書かれた値は消しません）。コンテナを起動するときの `-e KEY=VALUE` はこれまでどおりコマンドライン引数で渡されるため、起動中は同じホストのプロセス一覧から値が見える場合があります。また、元イメージの値と `build_env` / `--env` の値は commit の引数に含まれます。
 
 ### aw build との比較
 
@@ -342,7 +362,7 @@ aw save                    # fzf でコンテナを選択 → commit → .aw.yml
 
 ## イメージビルド（Dockerfile）
 
-デフォルトの OS（debian13）では `internal/image/embed/Dockerfile.debian13.tmpl` がベースイメージを定義しています。
+組み込みの Dockerfile は `internal/image/embed/Dockerfile.tmpl` の 1 本で、OS ごとのベースイメージとパッケージマネージャ（apt / dnf）は `internal/image/embed.go` の `osSpecs` で決まります。デフォルトの OS は debian13（`debian:trixie-slim`）です。
 
 ```
 debian:trixie-slim
