@@ -248,12 +248,7 @@ func runHostCommand(ctx context.Context, command []string) error {
 
 func runContainerCommand(ctx context.Context, ec *pipeline.ExecutionContext, tool string, command []string) error {
 	runtime := ec.Profile.EffectiveContainerRuntime()
-	args := docker.BuildRunArgs(pipeline.AuthRunConfig(ec, runtime, tool, command))
-	cmd := exec.CommandContext(ctx, runtime, args...)
-	cmd.Stdin = os.Stdin
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	return cmd.Run()
+	return docker.NewShellClient(runtime).RunAttached(ctx, pipeline.AuthRunConfig(ec, runtime, tool, command))
 }
 
 func runCapturedCommand(ctx context.Context, ec *pipeline.ExecutionContext, tool string, command []string) (capturedResult, error) {
@@ -269,9 +264,7 @@ func runCapturedCommand(ctx context.Context, ec *pipeline.ExecutionContext, tool
 		return capturedResultFromOutput(output, err)
 	case profile.EnvironmentContainer:
 		runtime := ec.Profile.EffectiveContainerRuntime()
-		args := docker.BuildRunArgs(pipeline.AuthRunConfig(ec, runtime, tool, command))
-		cmd := exec.CommandContext(ctx, runtime, args...)
-		output, err := cmd.CombinedOutput()
+		output, err := docker.NewShellClient(runtime).RunCaptured(ctx, pipeline.AuthRunConfig(ec, runtime, tool, command))
 		return capturedResultFromOutput(output, err)
 	default:
 		return capturedResult{}, fmt.Errorf("unsupported environment: %q", ec.Profile.Environment)

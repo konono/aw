@@ -62,20 +62,20 @@ func TestReaperSpecJSON(t *testing.T) {
 	}
 }
 
-func TestBuildExecRunArgs_NoRm(t *testing.T) {
-	args := docker.BuildExecRunArgs("aw-test-123", docker.RunConfig{
+func TestBuildExecCreateArgs_NoRm(t *testing.T) {
+	args := docker.BuildExecCreateArgs("aw-test-123", docker.RunConfig{
 		ImageName: "test-image",
 	})
 
 	for _, arg := range args {
 		if arg == "--rm" {
-			t.Error("BuildExecRunArgs should not include --rm")
+			t.Error("BuildExecCreateArgs should not include --rm")
 		}
 	}
 }
 
-func TestBuildExecRunArgs_HasName(t *testing.T) {
-	args := docker.BuildExecRunArgs("aw-test-123", docker.RunConfig{
+func TestBuildExecCreateArgs_HasName(t *testing.T) {
+	args := docker.BuildExecCreateArgs("aw-test-123", docker.RunConfig{
 		ImageName: "test-image",
 	})
 
@@ -87,12 +87,12 @@ func TestBuildExecRunArgs_HasName(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Errorf("BuildExecRunArgs should include --name aw-test-123, got %v", args)
+		t.Errorf("BuildExecCreateArgs should include --name aw-test-123, got %v", args)
 	}
 }
 
-func TestBuildExecRunArgs_HasInit(t *testing.T) {
-	args := docker.BuildExecRunArgs("aw-test-123", docker.RunConfig{
+func TestBuildExecCreateArgs_HasInit(t *testing.T) {
+	args := docker.BuildExecCreateArgs("aw-test-123", docker.RunConfig{
 		ImageName: "test-image",
 	})
 
@@ -104,7 +104,7 @@ func TestBuildExecRunArgs_HasInit(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Error("BuildExecRunArgs should include --init")
+		t.Error("BuildExecCreateArgs should include --init")
 	}
 }
 

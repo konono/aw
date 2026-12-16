@@ -12,6 +12,8 @@ on:
       - 'internal/toolinfo/**'
       - 'internal/launcher/**'
       - 'internal/profile/**'
+      - 'internal/docker/**'
+      - 'internal/auth/**'
       - '.goreleaser.yml'
       - '.github/workflows/integration.yml'
       - '.release-please-manifest.json'
@@ -25,6 +27,8 @@ on:
       - 'internal/toolinfo/**'
       - 'internal/launcher/**'
       - 'internal/profile/**'
+      - 'internal/docker/**'
+      - 'internal/auth/**'
       - '.goreleaser.yml'
       - '.github/workflows/integration.yml'
       - '.release-please-manifest.json'
@@ -64,6 +68,10 @@ jobs:
           go-version: '1.25'
       - name: Run smoke tests
         run: go test -v -tags integration -timeout 10m ./internal/image/ -run "TestIntegration_Smoke|TestIntegration_ContainerLaunchFlags"
+        env:
+          CONTAINER_RUNTIME: ${{ matrix.runtime }}
+      - name: Run env-file transport test
+        run: go test -v -tags integration -timeout 10m ./internal/docker/ -run "TestIntegration_EnvFile|TestIntegration_StartMatchesRun|TestIntegration_CapturedStartFailure|TestIntegration_CreateNameCollision"
         env:
           CONTAINER_RUNTIME: ${{ matrix.runtime }}
 
