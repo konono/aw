@@ -1,12 +1,15 @@
 package cmd
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -309,7 +312,20 @@ type fakeSaver struct {
 	env       map[string]string
 	failEnv   map[string]error // inspect command failures, keyed by env var
 	commits   []string
+	changes   [][]string
 	inspected []string
+	commitEnv docker.CommitEnv
+	envErr    error // InspectCommitEnv failure
+
+	classicStore bool  // ContainerdImageStore reports the classic store
+	storeErr     error // ContainerdImageStore failure
+}
+
+func (f *fakeSaver) ContainerdImageStore(context.Context) (bool, error) {
+	if f.storeErr != nil {
+		return false, f.storeErr
+	}
+	return !f.classicStore, nil
 }
 
 func (f *fakeSaver) InspectContainerEnv(_ context.Context, containerName, envKey string) (string, error) {
@@ -324,9 +340,14 @@ func (f *fakeSaver) InspectContainerEnv(_ context.Context, containerName, envKey
 	return v, nil
 }
 
-func (f *fakeSaver) Commit(_ context.Context, containerID, imageName string, _ []string) error {
+func (f *fakeSaver) Commit(_ context.Context, containerID, imageName string, changes []string) error {
 	f.commits = append(f.commits, containerID+"=>"+imageName)
+	f.changes = append(f.changes, changes)
 	return nil
+}
+
+func (f *fakeSaver) InspectCommitEnv(_ context.Context, _ string) (docker.CommitEnv, error) {
+	return f.commitEnv, f.envErr
 }
 
 // newSaveWorkspace creates a git repo with an .aw.yml defining profileName.
@@ -404,6 +425,74 @@ func TestSaveSelectedContainer_RegularContainer(t *testing.T) {
 	}
 }
 
+// The saved image gets the original image's environment back: aw's runtime
+// values, secrets included, are not committed or passed on the command line.
+func TestSaveSelectedContainer_RestoresImageEnv(t *testing.T) {
+	const containerName = "aw-claude-dev-1234"
+	const profileName = "claude-dev"
+	const secret = "AW-RUNTIME-SECRET-MARKER"
+
+	workspace := newSaveWorkspace(t, profileName)
+	saver := &fakeSaver{
+		env: map[string]string{"HOST_WORKSPACE": workspace},
+		commitEnv: docker.CommitEnv{
+			Container: []string{"PATH=/usr/bin", "API_KEY=" + secret, "LANG=" + secret, "HOST_WORKSPACE=" + workspace},
+			Image:     []string{"PATH=/usr/bin", "LANG=C.UTF-8"},
+		},
+	}
+	entry := &containerEntry{ContainerInfo: docker.ContainerInfo{Name: containerName}, Runtime: "podman"}
+
+	if err := saveSelectedContainer(context.Background(), saver, entry, profileName, "aw-save:test"); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(saver.changes) != 1 {
+		t.Fatalf("expected one commit, got %d", len(saver.changes))
+	}
+	changes := saver.changes[0]
+	for _, want := range []string{`ENV API_KEY=""`, `ENV LANG="C.UTF-8"`, `ENV HOST_WORKSPACE=""`} {
+		if !slices.Contains(changes, want) {
+			t.Errorf("changes %q missing %q", changes, want)
+		}
+	}
+	for _, c := range changes {
+		if strings.Contains(c, secret) {
+			t.Errorf("runtime value passed to commit: %q", c)
+		}
+		if strings.HasPrefix(c, "ENV PATH=") {
+			t.Errorf("unchanged variable should be left alone: %q", c)
+		}
+	}
+}
+
+// Without the environments the commit cannot be made safe, so it is not made.
+const secretMarker = "AW-RUNTIME-SECRET-MARKER"
+
+func TestSaveSelectedContainer_CommitEnvFailureAborts(t *testing.T) {
+	const profileName = "claude-dev"
+	workspace := newSaveWorkspace(t, profileName)
+	for name, saver := range map[string]*fakeSaver{
+		"inspect fails": {env: map[string]string{"HOST_WORKSPACE": workspace}, envErr: errors.New("inspect failed")},
+		"unparsable":    {env: map[string]string{"HOST_WORKSPACE": workspace}, commitEnv: docker.CommitEnv{Container: []string{"BROKEN"}}},
+		// Malformed entries can still carry a secret; it must not reach the error.
+		"empty name":   {env: map[string]string{"HOST_WORKSPACE": workspace}, commitEnv: docker.CommitEnv{Container: []string{"=" + secretMarker}}},
+		"no separator": {env: map[string]string{"HOST_WORKSPACE": workspace}, commitEnv: docker.CommitEnv{Container: []string{"A=1"}, Image: []string{secretMarker}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			entry := &containerEntry{ContainerInfo: docker.ContainerInfo{Name: "aw-claude-dev-1"}, Runtime: "podman"}
+			err := saveSelectedContainer(context.Background(), saver, entry, profileName, "aw-save:test")
+			if err == nil {
+				t.Fatal("expected the save to fail")
+			}
+			if strings.Contains(err.Error(), secretMarker) {
+				t.Errorf("error leaks the entry value: %v", err)
+			}
+			if len(saver.commits) != 0 {
+				t.Errorf("Commit must not be called, got %v", saver.commits)
+			}
+		})
+	}
+}
+
 // A failing inspect must not be read as "this is not a team container": the
 // container could be a leftover whose name collides with a real profile, in
 // which case saving it would overwrite that profile's image.
@@ -438,6 +527,179 @@ func TestSaveSelectedContainer_InspectFailureAborts(t *testing.T) {
 			}
 			if len(saver.commits) != 0 {
 				t.Errorf("Commit must not be called after a failed inspect, got %v", saver.commits)
+			}
+		})
+	}
+}
+
+// answerConfirm makes the save confirmation answer for the user and records
+// whether it was asked.
+func answerConfirm(t *testing.T, ok bool, err error) *bool {
+	t.Helper()
+	asked := false
+	orig := confirmSaveWithEnv
+	confirmSaveWithEnv = func() (bool, error) {
+		asked = true
+		return ok, err
+	}
+	t.Cleanup(func() { confirmSaveWithEnv = orig })
+	return &asked
+}
+
+func TestSaveSelectedContainer_ClassicStoreNeedsConfirmation(t *testing.T) {
+	const profileName = "claude-dev"
+	commitEnv := docker.CommitEnv{
+		Container: []string{"PATH=/usr/bin", "API_KEY=" + secretMarker},
+		Image:     []string{"PATH=/usr/bin"},
+	}
+	entry := &containerEntry{ContainerInfo: docker.ContainerInfo{Name: "aw-claude-dev-1"}, Runtime: "docker"}
+
+	t.Run("yes commits with the env restored", func(t *testing.T) {
+		workspace := newSaveWorkspace(t, profileName)
+		asked := answerConfirm(t, true, nil)
+		saver := &fakeSaver{env: map[string]string{"HOST_WORKSPACE": workspace}, commitEnv: commitEnv, classicStore: true}
+		if err := saveSelectedContainer(context.Background(), saver, entry, profileName, "aw-save:test"); err != nil {
+			t.Fatal(err)
+		}
+		if !*asked {
+			t.Error("the user was not asked")
+		}
+		if len(saver.changes) != 1 || !slices.Contains(saver.changes[0], `ENV API_KEY=""`) {
+			t.Errorf("commit changes = %q, want the env restore", saver.changes)
+		}
+	})
+
+	for name, answer := range map[string]struct {
+		ok  bool
+		err error
+	}{
+		"no":             {false, nil},
+		"no answer":      {false, errors.New("save cancelled: no answer")},
+		"not a terminal": {false, errors.New("save cancelled: confirmation is required, but stdin is not a terminal")},
+	} {
+		t.Run(name+" stops before commit", func(t *testing.T) {
+			workspace := newSaveWorkspace(t, profileName)
+			cfgPath := filepath.Join(workspace, ".aw.yml")
+			before, err := os.ReadFile(cfgPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			answerConfirm(t, answer.ok, answer.err)
+			saver := &fakeSaver{env: map[string]string{"HOST_WORKSPACE": workspace}, commitEnv: commitEnv, classicStore: true}
+			err = saveSelectedContainer(context.Background(), saver, entry, profileName, "aw-save:test")
+			if err == nil || !strings.Contains(err.Error(), "save cancelled") {
+				t.Fatalf("error = %v, want a cancellation", err)
+			}
+			if strings.Contains(err.Error(), secretMarker) {
+				t.Errorf("error leaks a value: %v", err)
+			}
+			if len(saver.commits) != 0 {
+				t.Errorf("Commit must not be called, got %v", saver.commits)
+			}
+			after, err := os.ReadFile(cfgPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(after) != string(before) {
+				t.Errorf("config changed:\n%s", after)
+			}
+		})
+	}
+
+	t.Run("unknown store asks too", func(t *testing.T) {
+		workspace := newSaveWorkspace(t, profileName)
+		asked := answerConfirm(t, false, nil)
+		saver := &fakeSaver{env: map[string]string{"HOST_WORKSPACE": workspace}, commitEnv: commitEnv, storeErr: errors.New("unexpected docker info DriverStatus format")}
+		if err := saveSelectedContainer(context.Background(), saver, entry, profileName, "aw-save:test"); err == nil {
+			t.Fatal("expected the save to stop")
+		}
+		if !*asked || len(saver.commits) != 0 {
+			t.Errorf("asked = %v, commits = %v", *asked, saver.commits)
+		}
+	})
+
+	t.Run("containerd store does not ask", func(t *testing.T) {
+		workspace := newSaveWorkspace(t, profileName)
+		asked := answerConfirm(t, false, nil)
+		saver := &fakeSaver{env: map[string]string{"HOST_WORKSPACE": workspace}, commitEnv: commitEnv}
+		if err := saveSelectedContainer(context.Background(), saver, entry, profileName, "aw-save:test"); err != nil {
+			t.Fatal(err)
+		}
+		if *asked || len(saver.commits) != 1 {
+			t.Errorf("asked = %v, commits = %v", *asked, saver.commits)
+		}
+	})
+
+	t.Run("nothing to keep does not ask", func(t *testing.T) {
+		workspace := newSaveWorkspace(t, profileName)
+		asked := answerConfirm(t, false, nil)
+		same := docker.CommitEnv{Container: []string{"PATH=/usr/bin"}, Image: []string{"PATH=/usr/bin"}}
+		saver := &fakeSaver{env: map[string]string{"HOST_WORKSPACE": workspace}, commitEnv: same, classicStore: true}
+		if err := saveSelectedContainer(context.Background(), saver, entry, profileName, "aw-save:test"); err != nil {
+			t.Fatal(err)
+		}
+		if *asked || len(saver.commits) != 1 {
+			t.Errorf("asked = %v, commits = %v", *asked, saver.commits)
+		}
+	})
+}
+
+func TestPrintRuntimeEnvWarning_NamesOnly(t *testing.T) {
+	var buf bytes.Buffer
+	printRuntimeEnvWarning(&buf, []string{"API_KEY", "ODD NAME"}, nil)
+	out := buf.String()
+	for _, want := range []string{`"API_KEY"`, `"ODD NAME"`, "container_config", "containerd", "Podman"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("warning lacks %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, secretMarker) {
+		t.Error("warning shows a value")
+	}
+}
+
+// go test's stdin is not a terminal, so the real prompt must refuse.
+func TestPromptSaveWithEnv_NonTerminal(t *testing.T) {
+	ok, err := promptSaveWithEnv()
+	if ok || err == nil || !strings.Contains(err.Error(), "not a terminal") {
+		t.Errorf("promptSaveWithEnv() = %v, %v; want a refusal", ok, err)
+	}
+}
+
+type errAfterReader struct {
+	data string
+	done bool
+}
+
+func (r *errAfterReader) Read(p []byte) (int, error) {
+	if r.done {
+		return 0, errors.New("read failed")
+	}
+	r.done = true
+	return copy(p, r.data), nil
+}
+
+func TestReadSaveConfirmation(t *testing.T) {
+	tests := []struct {
+		name    string
+		r       io.Reader
+		want    bool
+		wantErr bool
+	}{
+		{"y", strings.NewReader("y\n"), true, false},
+		{"Y with spaces", strings.NewReader("  Y \r\n"), true, false},
+		{"empty line", strings.NewReader("\n"), false, false},
+		{"n", strings.NewReader("n\n"), false, false},
+		{"yes", strings.NewReader("yes\n"), false, false},
+		{"empty EOF", strings.NewReader(""), false, true},
+		{"y without newline", strings.NewReader("y"), false, true},
+		{"partial line then read error", &errAfterReader{data: "y"}, false, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := readSaveConfirmation(tt.r)
+			if got != tt.want || (err != nil) != tt.wantErr {
+				t.Errorf("got %v, %v; want %v, error %v", got, err, tt.want, tt.wantErr)
 			}
 		})
 	}

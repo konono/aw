@@ -6,6 +6,7 @@ on:
     paths:
       - 'internal/image/**'
       - 'internal/cmd/initdockerfile*.go'
+      - 'internal/cmd/save*.go'
       - 'internal/cmd/embed/Dockerfile.init.tmpl'
       - 'internal/containerenv/**'
       - 'internal/stage/**'
@@ -32,6 +33,7 @@ on:
     paths:
       - 'internal/image/**'
       - 'internal/cmd/initdockerfile*.go'
+      - 'internal/cmd/save*.go'
       - 'internal/cmd/embed/Dockerfile.init.tmpl'
       - 'internal/containerenv/**'
       - 'internal/stage/**'
@@ -89,7 +91,11 @@ jobs:
         with:
           go-version: '1.25'
       - name: Run smoke tests
-        run: go test -v -tags integration -timeout 10m ./internal/image/ -run "TestIntegration_Smoke|TestIntegration_ContainerLaunchFlags|TestIntegration_SSHKeysNotCommitted|TestIntegration_MiseWorkspaceQuoting"
+        run: go test -v -tags integration -timeout 10m ./internal/image/ -run "TestIntegration_Smoke|TestIntegration_ContainerLaunchFlags|TestIntegration_CommitRestoresImageEnv|TestIntegration_SSHKeysNotCommitted|TestIntegration_MiseWorkspaceQuoting"
+        env:
+          CONTAINER_RUNTIME: ${{ matrix.runtime }}
+      - name: Run aw save test
+        run: go test -v -tags integration -timeout 10m ./internal/cmd/ -run "TestIntegration_SaveRuntimeEnv"
         env:
           CONTAINER_RUNTIME: ${{ matrix.runtime }}
       - name: Run reaper dump test

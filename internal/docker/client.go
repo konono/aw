@@ -62,6 +62,7 @@ type Client interface {
 	Push(ctx context.Context, imageName string) error
 	RunOneShot(ctx context.Context, config RunConfig) (containerID string, err error)
 	Commit(ctx context.Context, containerID, imageName string, changes []string) error
+	InspectCommitEnv(ctx context.Context, containerID string) (CommitEnv, error)
 	RemoveContainer(ctx context.Context, containerID string) error
 }
 

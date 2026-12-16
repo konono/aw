@@ -429,7 +429,22 @@ func runSnapshot(client docker.Client, ec *pipeline.ExecutionContext, p profile.
 		return fmt.Errorf("snapshot container failed: %w", err)
 	}
 
-	changes := append([]string{}, commitBaseChanges...)
+	// The snapshot ran with its own -e variables; the image keeps only the
+	// base image's environment plus the build env set below on purpose.
+	commitEnv, err := client.InspectCommitEnv(ctx, containerID)
+	if err != nil {
+		_ = client.RemoveContainer(ctx, containerID)
+		return fmt.Errorf("reading the snapshot environment: %w", err)
+	}
+	restore, err := docker.EnvRestoreChanges(commitEnv, func(key string) bool {
+		_, ok := envVars[key]
+		return ok
+	})
+	if err != nil {
+		_ = client.RemoveContainer(ctx, containerID)
+		return fmt.Errorf("snapshot environment: %w", err)
+	}
+	changes := append(slices.Clone(commitBaseChanges), restore...)
 	for _, k := range slices.Sorted(maps.Keys(envVars)) {
 		changes = append(changes, fmt.Sprintf("ENV %s=%s", k, envVars[k]))
 	}
