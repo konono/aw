@@ -11,7 +11,7 @@ import (
 
 func TestLookup_KnownTools(t *testing.T) {
 	cenv := containerenv.Default()
-	for _, tool := range []string{"claude", "codex", "opencode", "cursor"} {
+	for _, tool := range []string{"claude", "codex", "opencode", "cursor", "antigravity"} {
 		spec, ok := Lookup(tool)
 		if !ok {
 			t.Errorf("Lookup(%q) returned false", tool)
@@ -43,7 +43,7 @@ func TestLookup_UnknownTool(t *testing.T) {
 }
 
 func TestInstallScript(t *testing.T) {
-	for _, tool := range []string{"claude", "codex", "opencode", "cursor"} {
+	for _, tool := range []string{"claude", "codex", "opencode", "cursor", "antigravity"} {
 		if got := InstallScript(tool); got == "" {
 			t.Errorf("InstallScript(%q) should not be empty", tool)
 		}
@@ -112,6 +112,7 @@ func TestHomePath(t *testing.T) {
 		{"codex", filepath.Join(home, ".codex")},
 		{"opencode", filepath.Join(home, ".config", "opencode")},
 		{"cursor", filepath.Join(home, ".cursor")},
+		{"antigravity", filepath.Join(home, ".gemini", "antigravity-cli")},
 		{"unknown", ""},
 	}
 	for _, tt := range tests {
@@ -140,6 +141,7 @@ func TestContainerDirFor(t *testing.T) {
 		{"codex", "/home/agent/.codex"},
 		{"opencode", "/home/agent/.config/opencode"},
 		{"cursor", "/home/agent/.cursor"},
+		{"antigravity", "/home/agent/.gemini/antigravity-cli"},
 		{"unknown", ""},
 	}
 	for _, tt := range tests {
@@ -153,6 +155,9 @@ func TestDataSymlinksFor(t *testing.T) {
 	cenv := containerenv.Default()
 	if got := DataSymlinksFor("opencode", cenv); got == "" {
 		t.Error("DataSymlinksFor(opencode) should not be empty")
+	}
+	if got := DataSymlinksFor("antigravity", cenv); got == "" {
+		t.Error("DataSymlinksFor(antigravity) should not be empty")
 	}
 	if got := DataSymlinksFor("claude", cenv); got != "" {
 		t.Errorf("DataSymlinksFor(claude) = %q, want empty", got)

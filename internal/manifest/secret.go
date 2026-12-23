@@ -261,6 +261,7 @@ func autoDetectSecrets(p profile.Profile, homeDir string) *profile.SecretsConfig
 		"AWS_SESSION_TOKEN", "ANTHROPIC_BEDROCK_MODEL_ID",
 		"OPENAI_API_KEY", "OPENAI_ORG_ID",
 		"CURSOR_API_KEY",
+		"GEMINI_API_KEY", "GOOGLE_GEMINI_BASE_URL", "AGY_ADC_AUTH",
 	}
 	for _, v := range knownEnvVars {
 		if os.Getenv(v) != "" {

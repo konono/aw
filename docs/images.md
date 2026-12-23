@@ -26,9 +26,10 @@ ghcr.io/konono/aw-claude:7.2.0-debian13
 ghcr.io/konono/aw-claude:7.2.0-ubi9
 ghcr.io/konono/aw-codex:7.2.0-ubuntu2604
 ghcr.io/konono/aw-cursor:7.2.0-ubi10
+ghcr.io/konono/aw-antigravity:7.2.0-debian13
 ```
 
-ツール: `claude`, `codex`, `opencode`, `cursor`
+ツール: `claude`, `codex`, `opencode`, `cursor`, `antigravity`
 OS: `debian13`（デフォルト）, `debian12`, `ubuntu2604`, `ubi9`, `ubi10`
 
 ### タグ体系

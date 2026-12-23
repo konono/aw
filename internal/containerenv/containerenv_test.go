@@ -81,6 +81,7 @@ func TestToolDir(t *testing.T) {
 		{"codex", "/home/dev/.codex"},
 		{"opencode", "/home/dev/.config/opencode"},
 		{"cursor", "/home/dev/.cursor"},
+		{"antigravity", "/home/dev/.gemini/antigravity-cli"},
 		{"unknown", ""},
 	}
 	for _, tt := range tests {
@@ -104,6 +105,12 @@ func TestToolDataSymlinks(t *testing.T) {
 	wantCursor := "/home/dev/.config/cursor:/home/dev/.cursor"
 	if got != wantCursor {
 		t.Errorf("ToolDataSymlinks(cursor) = %q, want %q", got, wantCursor)
+	}
+
+	got = c.ToolDataSymlinks("antigravity")
+	wantAntigravity := "/home/dev/.gemini/config:/home/dev/.gemini/antigravity-cli/config,/home/dev/.gemini/antigravity:/home/dev/.gemini/antigravity-cli/antigravity"
+	if got != wantAntigravity {
+		t.Errorf("ToolDataSymlinks(antigravity) = %q, want %q", got, wantAntigravity)
 	}
 
 	got = c.ToolDataSymlinks("claude")

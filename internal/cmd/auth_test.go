@@ -78,6 +78,32 @@ func TestResolveAuthTarget_CursorUsesToolProfile(t *testing.T) {
 	}
 }
 
+func TestBuildToolAuthProfile_Antigravity(t *testing.T) {
+	p, name, err := buildToolAuthProfile(nil, "antigravity")
+	if err != nil {
+		t.Fatalf("buildToolAuthProfile() error: %v", err)
+	}
+	if name != "antigravity" {
+		t.Errorf("name = %q, want %q", name, "antigravity")
+	}
+	if p.Launch != profile.LaunchAntigravity {
+		t.Errorf("Launch = %q, want %q", p.Launch, profile.LaunchAntigravity)
+	}
+}
+
+func TestResolveAuthTarget_AntigravityUsesToolProfile(t *testing.T) {
+	p, name, err := resolveAuthTarget(nil, authTarget{Name: "antigravity"})
+	if err != nil {
+		t.Fatalf("resolveAuthTarget() error: %v", err)
+	}
+	if name != "antigravity" {
+		t.Errorf("name = %q, want %q", name, "antigravity")
+	}
+	if p.Launch != profile.LaunchAntigravity {
+		t.Errorf("Launch = %q, want %q", p.Launch, profile.LaunchAntigravity)
+	}
+}
+
 func TestResolveAuthTarget_ExplicitProfile(t *testing.T) {
 	target := authTarget{Name: "claude-vertex", ExplicitProfile: true}
 	// This will fail since there's no config loaded, but verifies the code path.

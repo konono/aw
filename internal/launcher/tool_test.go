@@ -14,6 +14,7 @@ func TestToolContainerCommand(t *testing.T) {
 		{"codex", false, "codex"},
 		{"opencode", false, "opencode"},
 		{"cursor", false, "agent"},
+		{"antigravity", false, "agy"},
 		{"unknown", true, ""},
 	}
 	for _, tt := range tests {

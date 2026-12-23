@@ -55,6 +55,55 @@ func TestAutoDetectSecrets_CursorAPIKey(t *testing.T) {
 	t.Fatalf("Env = %v, want CURSOR_API_KEY", sc.Env)
 }
 
+func TestAutoDetectSecrets_AntigravityEnvVars(t *testing.T) {
+	t.Setenv("GEMINI_API_KEY", "test-gemini-key")
+	t.Setenv("AGY_ADC_AUTH", "true")
+
+	p := profile.Profile{
+		Environment: profile.EnvironmentContainer,
+		Launch:      profile.LaunchAntigravity,
+	}
+	sc := autoDetectSecrets(p, t.TempDir())
+	if sc == nil {
+		t.Fatal("autoDetectSecrets() = nil, want GEMINI_API_KEY and AGY_ADC_AUTH in env")
+		return
+	}
+	found := map[string]bool{}
+	for _, e := range sc.Env {
+		found[e] = true
+	}
+	for _, want := range []string{"GEMINI_API_KEY", "AGY_ADC_AUTH"} {
+		if !found[want] {
+			t.Errorf("Env = %v, missing %s", sc.Env, want)
+		}
+	}
+}
+
+func TestAutoDetectSecrets_AntigravityIgnoresHostOAuthToken(t *testing.T) {
+	home := t.TempDir()
+	dir := filepath.Join(home, ".gemini", "antigravity-cli")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "antigravity-oauth-token"), []byte(`{"token":"host"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	p := profile.Profile{
+		Environment: profile.EnvironmentContainer,
+		Launch:      profile.LaunchAntigravity,
+	}
+	sc := autoDetectSecrets(p, home)
+	if sc == nil {
+		return
+	}
+	for _, f := range sc.Files {
+		if filepath.Base(f.MountPath) == "antigravity-oauth-token" {
+			t.Fatalf("antigravity host oauth token was auto-detected: %+v", f)
+		}
+	}
+}
+
 func TestAutoDetectSecrets_CodexAuthFile(t *testing.T) {
 	home := t.TempDir()
 	dir := filepath.Join(home, ".codex")

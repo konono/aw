@@ -10,7 +10,7 @@ func TestToolPredictor_Predict(t *testing.T) {
 	p := ToolPredictor{}
 	results := p.Predict(complete.Args{})
 	expected := map[string]bool{
-		"claude": false, "codex": false, "opencode": false, "cursor": false,
+		"claude": false, "codex": false, "opencode": false, "cursor": false, "antigravity": false,
 	}
 	for _, name := range results {
 		if _, ok := expected[name]; ok {

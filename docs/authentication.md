@@ -9,6 +9,7 @@ aw auth login claude       # Claude を認証
 aw auth login codex        # Codex を認証
 aw auth login opencode     # OpenCode を認証
 aw auth login cursor       # Cursor CLI を認証
+aw auth login antigravity  # Antigravity CLI を認証
 aw auth status claude      # 認証状態を確認
 aw auth logout claude      # ログアウト
 aw login claude            # aw auth login claude の短縮形
@@ -55,6 +56,25 @@ aw login claude            # aw auth login claude の短縮形
 aw はホストの Cursor のトークン（macOS の Keychain や `~/.config/cursor/auth.json`）を読みません。以前のバージョンは起動時に Keychain から `security find-generic-password` でトークンを取り出してコンテナに渡していましたが、別アプリの認証情報を取り出すこの動きはセキュリティ製品に情報窃取として検知されるおそれがあるため廃止しました。以前のバージョンでステージに作られた `~/.agent-workspace/cursor/auth.json` はそのまま使われます。
 
 `aw manifest` でも Cursor のトークンは自動では取り込みません。環境変数 `CURSOR_API_KEY` があれば Secret に入ります。それ以外の方法で認証情報を渡す場合は `kubernetes.secrets` に明示してください。
+
+### Antigravity
+
+`aw auth login antigravity` は既定でコンテナ内で `agy login --no-browser` を実行します。コンテナにはブラウザがないため、表示された URL をホストのブラウザで開いて認証コードを貼り付けてログインします。ログインした結果は `~/.agent-workspace/antigravity/` に保存され、次回以降の起動でも使われます。
+
+設定可能なオプション:
+
+| オプション | 値 | 説明 |
+|-----------|-----|------|
+| `auth.antigravity.login_mode` | `no-browser` / `browser` | ログイン方式（既定: `no-browser`） |
+| `auth.antigravity.login_args` | 文字列配列 | `agy login` に追加する引数 |
+
+`aw auth status antigravity` は `agy login --status` を、`aw auth logout antigravity` は `agy logout` を実行します。`auth.on_launch.check` にも対応しています。
+
+**外部認証（Gemini API key / GCP ADC）を使う場合:**
+
+`GEMINI_API_KEY`（`settings.json` の `"modelProvider": "gemini"` と併用）や `AGY_ADC_AUTH=true`（GCP ADC と併用）を使う場合は、`auth` を省略して `env` / `mounts` で管理してください。`aw manifest` では `GEMINI_API_KEY`、`GOOGLE_GEMINI_BASE_URL`、`AGY_ADC_AUTH` および `~/.config/gcloud/application_default_credentials.json` が自動的に Secret に取り込まれます。
+
+aw はホストの Antigravity の認証情報（OS キーリングや `~/.gemini/antigravity-cli/antigravity-oauth-token`）を読みません。
 
 ## `auth.on_launch.check`
 

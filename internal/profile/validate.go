@@ -55,11 +55,11 @@ func validateBasicFields(p Profile) error {
 	}
 
 	switch p.Launch {
-	case LaunchShell, LaunchClaude, LaunchCodex, LaunchOpenCode, LaunchCursor:
+	case LaunchShell, LaunchClaude, LaunchCodex, LaunchOpenCode, LaunchCursor, LaunchAntigravity:
 	case "":
-		return fmt.Errorf("launch is required (\"shell\", \"claude\", \"codex\", \"opencode\", or \"cursor\")")
+		return fmt.Errorf("launch is required (\"shell\", \"claude\", \"codex\", \"opencode\", \"cursor\", or \"antigravity\")")
 	default:
-		return fmt.Errorf("unknown launch mode: %q (must be \"shell\", \"claude\", \"codex\", \"opencode\", or \"cursor\")", p.Launch)
+		return fmt.Errorf("unknown launch mode: %q (must be \"shell\", \"claude\", \"codex\", \"opencode\", \"cursor\", or \"antigravity\")", p.Launch)
 	}
 
 	switch p.OS {
@@ -271,6 +271,15 @@ func validateAuth(auth *AuthConfig) error {
 			// ok
 		default:
 			return fmt.Errorf("unknown auth.claude.login_mode: %q (must be \"browser\", \"console\", \"email\", or \"sso\")", auth.Claude.LoginMode)
+		}
+	}
+
+	if auth.Antigravity != nil {
+		switch auth.Antigravity.LoginMode {
+		case "", AntigravityLoginModeNoBrowser, AntigravityLoginModeBrowser:
+			// ok
+		default:
+			return fmt.Errorf("unknown auth.antigravity.login_mode: %q (must be \"no-browser\" or \"browser\")", auth.Antigravity.LoginMode)
 		}
 	}
 

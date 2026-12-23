@@ -47,7 +47,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        tool: [base, claude, codex, opencode, cursor]
+        tool: [base, claude, codex, opencode, cursor, antigravity]
         os: [debian12, debian13, ubuntu2604, ubi9, ubi10]
     permissions:
       contents: read
@@ -149,7 +149,7 @@ jobs:
           REGISTRY: ghcr.io/konono
         run: |
           failed=0
-          for tool in base claude codex opencode cursor; do
+          for tool in base claude codex opencode cursor antigravity; do
             for os in debian12 debian13 ubuntu2604 ubi9 ubi10; do
               image="${REGISTRY}/aw-${tool}:${VER}-${os}"
               if docker buildx imagetools inspect "$image" > /dev/null 2>&1; then
@@ -162,7 +162,7 @@ jobs:
           done
           echo ""
           if [ "$failed" -gt 0 ]; then
-            echo "::error::${failed} of 25 images missing. Re-run failed publish-images jobs."
+            echo "::error::${failed} of 30 images missing. Re-run failed publish-images jobs."
             exit 1
           fi
-          echo "All 25 images verified."
+          echo "All 30 images verified."

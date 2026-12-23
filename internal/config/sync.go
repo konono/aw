@@ -56,6 +56,15 @@ var CursorSyncSpec = ToolSyncSpec{
 	Files: []string{"cli-config.json"},
 }
 
+// AntigravitySyncSpec syncs Antigravity CLI config while preserving session
+// data (brain/) and in-container credentials (antigravity-oauth-token).
+// Host OAuth credentials are deliberately not copied: aw never reads
+// Antigravity tokens from the OS keyring or host files.
+var AntigravitySyncSpec = ToolSyncSpec{
+	Files: []string{"settings.json", "keybindings.json"},
+	Dirs:  []string{"themes", "skills"},
+}
+
 // Syncer syncs host AI tool settings to the container-side staging directory.
 type Syncer interface {
 	SyncToolSettings(srcDir, dstDir string, spec ToolSyncSpec) error
@@ -247,6 +256,8 @@ func ToolSyncSpecFor(tool, codexCredentialsStore, codexSeedFromHost string) *Too
 		return &OpenCodeSyncSpec
 	case "cursor":
 		return &CursorSyncSpec
+	case "antigravity":
+		return &AntigravitySyncSpec
 	default:
 		return nil
 	}

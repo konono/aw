@@ -64,6 +64,8 @@ func (c Config) ToolDir(tool string) string {
 		return path.Join(c.Home, ".config", "opencode")
 	case "cursor":
 		return path.Join(c.Home, ".cursor")
+	case "antigravity":
+		return path.Join(c.Home, ".gemini", "antigravity-cli")
 	default:
 		return ""
 	}
@@ -79,6 +81,12 @@ func (c Config) ToolDataSymlinks(tool string) string {
 		return fmt.Sprintf("%s:%s",
 			path.Join(c.Home, ".config", "cursor"),
 			path.Join(c.Home, ".cursor"))
+	case "antigravity":
+		return fmt.Sprintf("%s:%s,%s:%s",
+			path.Join(c.Home, ".gemini", "config"),
+			path.Join(c.Home, ".gemini", "antigravity-cli", "config"),
+			path.Join(c.Home, ".gemini", "antigravity"),
+			path.Join(c.Home, ".gemini", "antigravity-cli", "antigravity"))
 	default:
 		return ""
 	}

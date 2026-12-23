@@ -95,6 +95,10 @@ Codex は `~/.codex/` の一部を `~/.agent-workspace/codex/` にコピーし�
 - `auth.json` はホストから毎回上書きしません（既定では stage 側に無ければ seed し、以降は container で更新されたものを保持）
 - `auth.codex.seed_from_host` で `if_missing` / `always` / `never` を切り替え可能
 
+## Antigravity 設定と認証 — stage に永続化
+
+Antigravity は `~/.gemini/antigravity-cli/` から設定ファイル（`settings.json`、`keybindings.json`）とディレクトリ（`themes/`、`skills/`）を `~/.agent-workspace/antigravity/` に同期し、コンテナの `/home/agent/.gemini/antigravity-cli/` にマウントします。`/home/agent/.gemini/config` と `/home/agent/.gemini/antigravity` は stage 配下へシンボリックリンクされ、セッションデータ（`brain/`）やコンテナ内でログインした OAuth トークン（`antigravity-oauth-token`）とともに永続化されます。ホストの OAuth トークンや OS キーリングはコピーしません。
+
 ## データ保存先
 
 | パス | 用途 |
@@ -102,6 +106,8 @@ Codex は `~/.codex/` の一部を `~/.agent-workspace/codex/` にコピーし�
 | `~/.agent-workspace/claude/` | Claude 設定の stage |
 | `~/.agent-workspace/codex/` | Codex 設定と認証状態の stage |
 | `~/.agent-workspace/opencode/` | OpenCode 設定とデータの stage |
+| `~/.agent-workspace/cursor/` | Cursor 設定と認証状態の stage |
+| `~/.agent-workspace/antigravity/` | Antigravity 設定と認証状態の stage |
 | `~/.cache/agent-workspace/` | 環境キャッシュ |
 
 ## 同期されないもの

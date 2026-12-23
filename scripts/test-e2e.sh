@@ -27,7 +27,7 @@ fail() { echo -e "  ${RED}FAIL${NC}: $1"; FAIL=$((FAIL + 1)); }
 warn() { echo -e "  ${YELLOW}WARN${NC}: $1"; WARN=$((WARN + 1)); }
 section() { echo -e "\n${CYAN}=== $1 ===${NC}"; }
 
-TOOLS=(base claude codex opencode cursor)
+TOOLS=(base claude codex opencode cursor antigravity)
 OSES=(debian12 debian13 ubuntu2604 ubi9 ubi10)
 REGISTRY="ghcr.io/konono"
 
@@ -113,6 +113,7 @@ tool_version_cmd() {
     codex)    echo "codex --version" ;;
     opencode) echo "opencode version" ;;
     cursor)   echo "agent --version" ;;
+    antigravity) echo "agy --version" ;;
   esac
 }
 
@@ -123,6 +124,7 @@ tool_version_pattern() {
     codex)    echo "[0-9]" ;;
     opencode) echo "[0-9]" ;;
     cursor)   echo "[0-9]" ;;
+    antigravity) echo "[0-9]" ;;
   esac
 }
 

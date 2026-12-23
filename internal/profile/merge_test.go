@@ -393,6 +393,9 @@ func TestProfileOverride_SubStructDeepMerge(t *testing.T) {
 						CredentialsStore: CodexCredentialsStoreFile,
 						SeedFromHost:     AuthSeedFromHostIfMissing,
 					},
+					Antigravity: &AntigravityAuthConfig{
+						LoginMode: AntigravityLoginModeNoBrowser,
+					},
 				},
 			},
 			override: Profile{
@@ -403,11 +406,15 @@ func TestProfileOverride_SubStructDeepMerge(t *testing.T) {
 					Claude: &ClaudeAuthConfig{
 						LoginMode: ClaudeLoginModeConsole,
 					},
+					Antigravity: &AntigravityAuthConfig{
+						LoginArgs: []string{"--extra"},
+					},
 				},
 			},
 			check: func(t *testing.T, m Profile) {
 				if m.Auth == nil || m.Auth.Codex == nil {
 					t.Fatal("merged auth.codex should not be nil")
+					return
 				}
 				if m.Auth.OnLaunch == nil || m.Auth.OnLaunch.Check != AuthOnLaunchCheckWarn {
 					t.Fatalf("auth.on_launch = %+v, want warn", m.Auth.OnLaunch)
@@ -420,6 +427,16 @@ func TestProfileOverride_SubStructDeepMerge(t *testing.T) {
 				}
 				if m.Auth.Claude == nil || m.Auth.Claude.LoginMode != ClaudeLoginModeConsole {
 					t.Fatalf("auth.claude = %+v, want console", m.Auth.Claude)
+				}
+				if m.Auth.Antigravity == nil {
+					t.Fatal("merged auth.antigravity should not be nil")
+					return
+				}
+				if m.Auth.Antigravity.LoginMode != AntigravityLoginModeNoBrowser {
+					t.Errorf("auth.antigravity.login_mode = %q, want %q", m.Auth.Antigravity.LoginMode, AntigravityLoginModeNoBrowser)
+				}
+				if len(m.Auth.Antigravity.LoginArgs) != 1 || m.Auth.Antigravity.LoginArgs[0] != "--extra" {
+					t.Errorf("auth.antigravity.login_args = %v, want [--extra]", m.Auth.Antigravity.LoginArgs)
 				}
 			},
 		},

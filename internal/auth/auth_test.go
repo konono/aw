@@ -143,3 +143,87 @@ func TestResolveActionCommand_CursorStatus(t *testing.T) {
 		t.Fatalf("command = %v, want %v", spec.command, want)
 	}
 }
+
+func TestResolveActionCommand_DefaultAntigravityLogin(t *testing.T) {
+	spec, err := resolveActionCommand(profile.Profile{
+		Environment: profile.EnvironmentContainer,
+		Launch:      profile.LaunchAntigravity,
+	}, ActionLogin)
+	if err != nil {
+		t.Fatalf("resolveActionCommand() error: %v", err)
+	}
+
+	want := []string{"agy", "login", "--no-browser"}
+	if strings.Join(spec.command, " ") != strings.Join(want, " ") {
+		t.Fatalf("command = %v, want %v", spec.command, want)
+	}
+}
+
+func TestResolveActionCommand_AntigravityBrowserLogin(t *testing.T) {
+	spec, err := resolveActionCommand(profile.Profile{
+		Environment: profile.EnvironmentContainer,
+		Launch:      profile.LaunchAntigravity,
+		Auth: &profile.AuthConfig{
+			Antigravity: &profile.AntigravityAuthConfig{
+				LoginMode: profile.AntigravityLoginModeBrowser,
+			},
+		},
+	}, ActionLogin)
+	if err != nil {
+		t.Fatalf("resolveActionCommand() error: %v", err)
+	}
+
+	want := []string{"agy", "login"}
+	if strings.Join(spec.command, " ") != strings.Join(want, " ") {
+		t.Fatalf("command = %v, want %v", spec.command, want)
+	}
+}
+
+func TestResolveActionCommand_AntigravityStatus(t *testing.T) {
+	spec, err := resolveActionCommand(profile.Profile{
+		Environment: profile.EnvironmentContainer,
+		Launch:      profile.LaunchAntigravity,
+	}, ActionStatus)
+	if err != nil {
+		t.Fatalf("resolveActionCommand() error: %v", err)
+	}
+
+	want := []string{"agy", "login", "--status"}
+	if strings.Join(spec.command, " ") != strings.Join(want, " ") {
+		t.Fatalf("command = %v, want %v", spec.command, want)
+	}
+}
+
+func TestResolveActionCommand_AntigravityLogout(t *testing.T) {
+	spec, err := resolveActionCommand(profile.Profile{
+		Environment: profile.EnvironmentContainer,
+		Launch:      profile.LaunchAntigravity,
+	}, ActionLogout)
+	if err != nil {
+		t.Fatalf("resolveActionCommand() error: %v", err)
+	}
+
+	want := []string{"agy", "logout"}
+	if strings.Join(spec.command, " ") != strings.Join(want, " ") {
+		t.Fatalf("command = %v, want %v", spec.command, want)
+	}
+}
+
+func TestResolveActionCommand_AntigravityExternalAuthWithoutManagedConfig(t *testing.T) {
+	for _, env := range []map[string]string{
+		{"GEMINI_API_KEY": "test-key"},
+		{"AGY_ADC_AUTH": "true"},
+	} {
+		_, err := resolveActionCommand(profile.Profile{
+			Environment: profile.EnvironmentContainer,
+			Launch:      profile.LaunchAntigravity,
+			Env:         env,
+		}, ActionLogin)
+		if err == nil {
+			t.Fatalf("expected error for external auth env %v", env)
+		}
+		if !strings.Contains(err.Error(), "外部認証") {
+			t.Fatalf("error = %q, want external auth hint", err.Error())
+		}
+	}
+}

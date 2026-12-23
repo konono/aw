@@ -860,7 +860,7 @@ func TestDockerStage_MountsAwInitScript(t *testing.T) {
 }
 
 func TestDockerStage_BuildArgs_AptMode(t *testing.T) {
-	for _, tool := range []string{"claude", "codex", "opencode", "cursor"} {
+	for _, tool := range []string{"claude", "codex", "opencode", "cursor", "antigravity"} {
 		t.Run(tool, func(t *testing.T) {
 			dc := &mockDockerClient{available: true}
 			s := &DockerStage{
@@ -879,6 +879,8 @@ func TestDockerStage_BuildArgs_AptMode(t *testing.T) {
 				launch = profile.LaunchOpenCode
 			case "cursor":
 				launch = profile.LaunchCursor
+			case "antigravity":
+				launch = profile.LaunchAntigravity
 			}
 
 			ec := &pipeline.ExecutionContext{

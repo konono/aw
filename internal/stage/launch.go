@@ -44,6 +44,8 @@ func defaultLauncherFactory(mode profile.LaunchMode) (launcher.Launcher, error) 
 		return &launcher.ToolLauncher{Tool: "opencode"}, nil
 	case profile.LaunchCursor:
 		return &launcher.ToolLauncher{Tool: "cursor"}, nil
+	case profile.LaunchAntigravity:
+		return &launcher.ToolLauncher{Tool: "antigravity"}, nil
 	default:
 		return nil, fmt.Errorf("unknown launch mode: %q", mode)
 	}

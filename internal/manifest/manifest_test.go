@@ -290,6 +290,26 @@ func TestGenerate_CursorTool(t *testing.T) {
 	assertContains(t, yaml, "aw.dev/tool: cursor")
 }
 
+func TestGenerate_AntigravityTool(t *testing.T) {
+	p := profile.Profile{
+		Environment: profile.EnvironmentContainer,
+		Launch:      profile.LaunchAntigravity,
+	}
+
+	resources, _ := Generate(Options{
+		Profile:      p,
+		ProfileName:  "antigravity",
+		InstanceName: "agy",
+		ImageName:    "img:1",
+		HomeDir:      "/tmp",
+	})
+
+	yaml := string(RenderAll(resources))
+	assertContains(t, yaml, "- agy\n")
+	assertContains(t, yaml, "- --dangerously-skip-permissions\n")
+	assertContains(t, yaml, "aw.dev/tool: antigravity")
+}
+
 func TestGenerate_SelectorIsInstanceScoped(t *testing.T) {
 	p := profile.Profile{
 		Environment: profile.EnvironmentContainer,

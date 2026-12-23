@@ -619,3 +619,75 @@ func TestSyncCursorSettings_KeepsExistingStageAuth(t *testing.T) {
 		t.Errorf("auth.json = %q, want the in-container login preserved", string(content))
 	}
 }
+
+func TestSyncAntigravitySettings_SyncsConfigAndDoesNotCopyHostAuth(t *testing.T) {
+	agyHome := t.TempDir()
+	stageDir := filepath.Join(t.TempDir(), "agent-workspace-antigravity")
+
+	if err := os.WriteFile(filepath.Join(agyHome, "settings.json"), []byte(`{"colorScheme":"dark"}`), 0644); err != nil {
+		t.Fatalf("writing settings.json: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(agyHome, "keybindings.json"), []byte(`{}`), 0644); err != nil {
+		t.Fatalf("writing keybindings.json: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(agyHome, "antigravity-oauth-token"), []byte(`{"token":"host"}`), 0600); err != nil {
+		t.Fatalf("writing antigravity-oauth-token: %v", err)
+	}
+	skillDir := filepath.Join(agyHome, "skills", "my-skill")
+	if err := os.MkdirAll(skillDir, 0755); err != nil {
+		t.Fatalf("creating skills dir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte("# skill"), 0644); err != nil {
+		t.Fatalf("writing SKILL.md: %v", err)
+	}
+
+	if err := NewSyncer().SyncToolSettings(agyHome, stageDir, AntigravitySyncSpec); err != nil {
+		t.Fatalf("SyncToolSettings() error: %v", err)
+	}
+
+	if _, err := os.Stat(filepath.Join(stageDir, "antigravity-oauth-token")); !os.IsNotExist(err) {
+		t.Errorf("host antigravity-oauth-token was copied into stage (stat err = %v)", err)
+	}
+	if _, err := os.Stat(filepath.Join(stageDir, "settings.json")); err != nil {
+		t.Errorf("settings.json should be synced: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(stageDir, "keybindings.json")); err != nil {
+		t.Errorf("keybindings.json should be synced: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(stageDir, "skills", "my-skill", "SKILL.md")); err != nil {
+		t.Errorf("skills directory should be synced: %v", err)
+	}
+}
+
+func TestSyncAntigravitySettings_PreservesStageAuthAndBrain(t *testing.T) {
+	agyHome := t.TempDir()
+	stageDir := filepath.Join(t.TempDir(), "agent-workspace-antigravity")
+
+	if err := os.WriteFile(filepath.Join(agyHome, "antigravity-oauth-token"), []byte(`{"token":"host"}`), 0600); err != nil {
+		t.Fatalf("writing host token: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Join(stageDir, "brain", "conv-1"), 0755); err != nil {
+		t.Fatalf("creating stage brain dir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(stageDir, "antigravity-oauth-token"), []byte(`{"token":"stage"}`), 0600); err != nil {
+		t.Fatalf("writing stage token: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(stageDir, "brain", "conv-1", "log.txt"), []byte("history"), 0644); err != nil {
+		t.Fatalf("writing stage brain file: %v", err)
+	}
+
+	if err := NewSyncer().SyncToolSettings(agyHome, stageDir, AntigravitySyncSpec); err != nil {
+		t.Fatalf("SyncToolSettings() error: %v", err)
+	}
+
+	content, err := os.ReadFile(filepath.Join(stageDir, "antigravity-oauth-token"))
+	if err != nil {
+		t.Fatalf("reading stage token: %v", err)
+	}
+	if string(content) != `{"token":"stage"}` {
+		t.Errorf("antigravity-oauth-token = %q, want stage token preserved", string(content))
+	}
+	if _, err := os.Stat(filepath.Join(stageDir, "brain", "conv-1", "log.txt")); err != nil {
+		t.Errorf("brain/ session history should be preserved: %v", err)
+	}
+}

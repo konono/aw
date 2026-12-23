@@ -57,6 +57,20 @@ func TestValidate(t *testing.T) {
 			},
 		},
 		{
+			name: "valid docker + antigravity",
+			profile: Profile{
+				Environment: EnvironmentContainer,
+				Launch:      LaunchAntigravity,
+			},
+		},
+		{
+			name: "valid host + antigravity",
+			profile: Profile{
+				Environment: EnvironmentHost,
+				Launch:      LaunchAntigravity,
+			},
+		},
+		{
 			name: "missing environment",
 			profile: Profile{
 				Launch: LaunchClaude,
@@ -436,6 +450,29 @@ func TestValidate(t *testing.T) {
 				},
 			},
 			wantErr: "unknown auth.claude.login_mode",
+		},
+		{
+			name: "valid antigravity auth config",
+			profile: Profile{
+				Environment: EnvironmentContainer,
+				Launch:      LaunchAntigravity,
+				Auth: &AuthConfig{
+					Antigravity: &AntigravityAuthConfig{
+						LoginMode: AntigravityLoginModeNoBrowser,
+					},
+				},
+			},
+		},
+		{
+			name: "invalid antigravity login mode",
+			profile: Profile{
+				Environment: EnvironmentContainer,
+				Launch:      LaunchAntigravity,
+				Auth: &AuthConfig{
+					Antigravity: &AntigravityAuthConfig{LoginMode: "device"},
+				},
+			},
+			wantErr: "unknown auth.antigravity.login_mode",
 		},
 		{
 			name: "valid build config",
