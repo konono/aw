@@ -806,7 +806,7 @@ profiles:
 
 ### secrets 設定
 
-`kubernetes.secrets` を省略すると、ホスト環境から既知の認証情報 (Vertex AI, Bedrock, GCP ADC, `OPENAI_API_KEY`, `CURSOR_API_KEY`, Codex の `~/.codex/auth.json` 等) を自動検出します。明示的に指定した場合は自動検出は無効になります。Cursor の OAuth トークン（macOS の Keychain）は自動検出しません。
+`kubernetes.secrets` を省略すると、ホスト環境から既知の認証情報 (Vertex AI, Bedrock, GCP ADC, `OPENAI_API_KEY`, `CURSOR_API_KEY`, Codex の `~/.codex/auth.json` 等。`antigravity` プロファイルでは `GEMINI_API_KEY`, `GOOGLE_GEMINI_BASE_URL`, `AGY_ADC_AUTH` と GCP ADC のみ) を自動検出します。明示的に指定した場合は自動検出は無効になります。Cursor や Antigravity の OAuth トークン（OS キーリング等）は自動検出しません。
 
 - `secrets.env` — ホストの環境変数を K8s Secret (envFrom) に転送
 - `secrets.files` — ホストのファイルを K8s Secret に埋め込み、Pod 内にマウント。`env` フィールドでマウントパスを環境変数として設定可能

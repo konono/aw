@@ -249,33 +249,18 @@ func effectiveSecretsConfig(p profile.Profile, homeDir string) *profile.SecretsC
 }
 
 func knownEnvVarsForTool(tool string) []string {
-	switch tool {
-	case "claude":
-		return []string{
-			"ANTHROPIC_API_KEY",
-			"CLAUDE_CODE_USE_VERTEX", "ANTHROPIC_VERTEX_PROJECT_ID",
-			"CLOUD_ML_PROJECT_ID", "GCP_PROJECT_ID",
-			"ANTHROPIC_VERTEX_REGION", "CLOUD_ML_REGION", "GCP_REGION",
-			"AWS_REGION", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY",
-			"AWS_SESSION_TOKEN", "ANTHROPIC_BEDROCK_MODEL_ID",
-		}
-	case "codex":
-		return []string{"OPENAI_API_KEY", "OPENAI_ORG_ID"}
-	case "cursor":
-		return []string{"CURSOR_API_KEY"}
-	case "antigravity":
+	if tool == "antigravity" {
 		return []string{"GEMINI_API_KEY", "GOOGLE_GEMINI_BASE_URL", "AGY_ADC_AUTH"}
-	case "opencode":
-		return []string{
-			"ANTHROPIC_API_KEY",
-			"OPENAI_API_KEY", "OPENAI_ORG_ID",
-			"GEMINI_API_KEY", "GOOGLE_GEMINI_BASE_URL",
-			"AWS_REGION", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY",
-			"AWS_SESSION_TOKEN",
-			"GCP_PROJECT_ID", "GCP_REGION",
-		}
-	default:
-		return nil
+	}
+	return []string{
+		"ANTHROPIC_API_KEY",
+		"CLAUDE_CODE_USE_VERTEX", "ANTHROPIC_VERTEX_PROJECT_ID",
+		"CLOUD_ML_PROJECT_ID", "GCP_PROJECT_ID",
+		"ANTHROPIC_VERTEX_REGION", "CLOUD_ML_REGION", "GCP_REGION",
+		"AWS_REGION", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY",
+		"AWS_SESSION_TOKEN", "ANTHROPIC_BEDROCK_MODEL_ID",
+		"OPENAI_API_KEY", "OPENAI_ORG_ID",
+		"CURSOR_API_KEY",
 	}
 }
 

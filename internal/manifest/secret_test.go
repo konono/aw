@@ -83,32 +83,44 @@ func TestAutoDetectSecrets_AntigravityEnvVars(t *testing.T) {
 	}
 }
 
-func TestAutoDetectSecrets_ScopesEnvVarsByTool(t *testing.T) {
+func TestAutoDetectSecrets_GeminiEnvVarsNotLeakedToOtherProfiles(t *testing.T) {
 	t.Setenv("GEMINI_API_KEY", "test-gemini-key")
-	t.Setenv("OPENAI_API_KEY", "test-openai-key")
-	t.Setenv("CURSOR_API_KEY", "test-cursor-key")
+	t.Setenv("GOOGLE_GEMINI_BASE_URL", "https://example.com")
+	t.Setenv("AGY_ADC_AUTH", "true")
 	t.Setenv("ANTHROPIC_API_KEY", "test-anthropic-key")
+	t.Setenv("CLAUDE_CODE_USE_VERTEX", "1")
 
-	claudeProfile := profile.Profile{
-		Environment: profile.EnvironmentContainer,
-		Launch:      profile.LaunchClaude,
-	}
-	sc := autoDetectSecrets(claudeProfile, t.TempDir())
-	if sc == nil {
-		t.Fatal("autoDetectSecrets(claude) = nil")
-		return
-	}
-	found := map[string]bool{}
-	for _, e := range sc.Env {
-		found[e] = true
-	}
-	if !found["ANTHROPIC_API_KEY"] {
-		t.Errorf("claude Env = %v, want ANTHROPIC_API_KEY", sc.Env)
-	}
-	for _, forbidden := range []string{"GEMINI_API_KEY", "OPENAI_API_KEY", "CURSOR_API_KEY"} {
-		if found[forbidden] {
-			t.Errorf("claude Env = %v, should not include %s", sc.Env, forbidden)
-		}
+	for _, tc := range []struct {
+		name   string
+		launch profile.LaunchMode
+	}{
+		{"claude", profile.LaunchClaude},
+		{"opencode", profile.LaunchOpenCode},
+		{"shell", profile.LaunchShell},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := profile.Profile{
+				Environment: profile.EnvironmentContainer,
+				Launch:      tc.launch,
+			}
+			sc := autoDetectSecrets(p, t.TempDir())
+			if sc == nil {
+				t.Fatalf("autoDetectSecrets(%s) = nil", tc.name)
+				return
+			}
+			found := map[string]bool{}
+			for _, e := range sc.Env {
+				found[e] = true
+			}
+			if !found["ANTHROPIC_API_KEY"] || !found["CLAUDE_CODE_USE_VERTEX"] {
+				t.Errorf("%s Env = %v, want existing known env vars preserved", tc.name, sc.Env)
+			}
+			for _, forbidden := range []string{"GEMINI_API_KEY", "GOOGLE_GEMINI_BASE_URL", "AGY_ADC_AUTH"} {
+				if found[forbidden] {
+					t.Errorf("%s Env = %v, should not include %s", tc.name, sc.Env, forbidden)
+				}
+			}
+		})
 	}
 }
 
