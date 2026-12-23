@@ -97,7 +97,7 @@ Codex は `~/.codex/` の一部を `~/.agent-workspace/codex/` にコピーし�
 
 ## Antigravity 設定と認証 — stage に永続化
 
-Antigravity は `~/.gemini/antigravity-cli/` から設定ファイル（`settings.json`、`keybindings.json`）とディレクトリ（`themes/`、`skills/`）を `~/.agent-workspace/antigravity/` に同期し、コンテナの `/home/agent/.gemini/antigravity-cli/` にマウントします。`/home/agent/.gemini/config` と `/home/agent/.gemini/antigravity` は stage 配下へシンボリックリンクされ、セッションデータ（`brain/`）やコンテナ内でログインした OAuth トークン（`antigravity-oauth-token`）とともに永続化されます。ホストの OAuth トークンや OS キーリングはコピーしません。
+Antigravity は `~/.gemini/` から設定ファイル（`GEMINI.md`、`antigravity-cli/settings.json`、`antigravity-cli/keybindings.json`、`config/config.json`、`config/mcp_config.json`、`config/hooks.json`）とディレクトリ（`antigravity-cli/themes/`、`antigravity-cli/skills/`、`config/skills/`、`config/rules/`、`config/plugins/`）を `~/.agent-workspace/antigravity/` に同期し、コンテナの `/home/agent/.gemini/` にマウントします。セッションデータ（`antigravity-cli/brain/`、`antigravity-cli/conversations/`）やコンテナ内でログインした認証情報（`antigravity-unified-session` など）は stage にそのまま永続化されます。ホストの認証情報や OS キーリングはコピーしません。
 
 ## データ保存先
 

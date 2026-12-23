@@ -1,6 +1,8 @@
 package manifest
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -291,23 +293,49 @@ func TestGenerate_CursorTool(t *testing.T) {
 }
 
 func TestGenerate_AntigravityTool(t *testing.T) {
+	home := t.TempDir()
+	cliDir := filepath.Join(home, ".gemini", "antigravity-cli")
+	cfgDir := filepath.Join(home, ".gemini", "config")
+	if err := os.MkdirAll(cliDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(cfgDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, ".gemini", "GEMINI.md"), []byte("# rules"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cliDir, "settings.json"), []byte(`{"colorScheme":"dark"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cfgDir, "hooks.json"), []byte(`{"PreToolUse":[]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
 	p := profile.Profile{
 		Environment: profile.EnvironmentContainer,
 		Launch:      profile.LaunchAntigravity,
 	}
 
-	resources, _ := Generate(Options{
+	resources, err := Generate(Options{
 		Profile:      p,
 		ProfileName:  "antigravity",
 		InstanceName: "agy",
 		ImageName:    "img:1",
-		HomeDir:      "/tmp",
+		HomeDir:      home,
 	})
+	if err != nil {
+		t.Fatalf("Generate returned error: %v", err)
+	}
 
 	yaml := string(RenderAll(resources))
 	assertContains(t, yaml, "- agy\n")
 	assertContains(t, yaml, "- --dangerously-skip-permissions\n")
 	assertContains(t, yaml, "aw.dev/tool: antigravity")
+	assertContains(t, yaml, "antigravity-cli--settings.json:")
+	assertContains(t, yaml, "path: antigravity-cli/settings.json")
+	assertContains(t, yaml, "path: GEMINI.md")
+	assertNotContains(t, yaml, "hooks.json")
 }
 
 func TestGenerate_SelectorIsInstanceScoped(t *testing.T) {

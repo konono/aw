@@ -82,6 +82,8 @@ func CheckLaunch(ctx context.Context, ec *pipeline.ExecutionContext) (CheckResul
 	}
 
 	switch tool {
+	// `codex login status`, `claude auth status --text`, and `agy login --status`
+	// all follow the exit-code contract: 0 when signed in, 1 when not signed in.
 	case "codex", "claude", "antigravity":
 		switch result.exitCode {
 		case 0:

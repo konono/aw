@@ -112,7 +112,7 @@ func TestHomePath(t *testing.T) {
 		{"codex", filepath.Join(home, ".codex")},
 		{"opencode", filepath.Join(home, ".config", "opencode")},
 		{"cursor", filepath.Join(home, ".cursor")},
-		{"antigravity", filepath.Join(home, ".gemini", "antigravity-cli")},
+		{"antigravity", filepath.Join(home, ".gemini")},
 		{"unknown", ""},
 	}
 	for _, tt := range tests {
@@ -141,7 +141,7 @@ func TestContainerDirFor(t *testing.T) {
 		{"codex", "/home/agent/.codex"},
 		{"opencode", "/home/agent/.config/opencode"},
 		{"cursor", "/home/agent/.cursor"},
-		{"antigravity", "/home/agent/.gemini/antigravity-cli"},
+		{"antigravity", "/home/agent/.gemini"},
 		{"unknown", ""},
 	}
 	for _, tt := range tests {
@@ -156,8 +156,8 @@ func TestDataSymlinksFor(t *testing.T) {
 	if got := DataSymlinksFor("opencode", cenv); got == "" {
 		t.Error("DataSymlinksFor(opencode) should not be empty")
 	}
-	if got := DataSymlinksFor("antigravity", cenv); got == "" {
-		t.Error("DataSymlinksFor(antigravity) should not be empty")
+	if got := DataSymlinksFor("antigravity", cenv); got != "" {
+		t.Errorf("DataSymlinksFor(antigravity) = %q, want empty", got)
 	}
 	if got := DataSymlinksFor("claude", cenv); got != "" {
 		t.Errorf("DataSymlinksFor(claude) = %q, want empty", got)

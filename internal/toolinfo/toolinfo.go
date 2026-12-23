@@ -58,8 +58,8 @@ var tools = map[string]ToolSpec{
 	"antigravity": {
 		Binary:            "agy",
 		DisplayName:       "Antigravity",
-		InstallScript:     "curl -fsSL https://antigravity.google/cli/install.sh -o /tmp/aw-install-antigravity.sh && bash /tmp/aw-install-antigravity.sh && rm -f /tmp/aw-install-antigravity.sh && { [ -f $HOME/.local/bin/agy ] || { mkdir -p $HOME/.local/bin && ln -sf $(command -v agy) $HOME/.local/bin/agy; }; } && mkdir -p $HOME/.gemini/antigravity-cli",
-		DefaultHomeSubdir: filepath.Join(".gemini", "antigravity-cli"),
+		InstallScript:     "curl -fsSL https://antigravity.google/cli/install.sh -o /tmp/aw-install-antigravity.sh && bash /tmp/aw-install-antigravity.sh && rm -f /tmp/aw-install-antigravity.sh && { [ -f $HOME/.local/bin/agy ] || { mkdir -p $HOME/.local/bin && ln -sf $(command -v agy) $HOME/.local/bin/agy; }; }",
+		DefaultHomeSubdir: ".gemini",
 		InstallHint:       "Install Antigravity CLI: curl -fsSL https://antigravity.google/cli/install.sh | bash",
 	},
 }

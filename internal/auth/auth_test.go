@@ -1,9 +1,14 @@
 package auth
 
 import (
+	"context"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
+	"github.com/konono/aw/v4/internal/pipeline"
 	"github.com/konono/aw/v4/internal/profile"
 )
 
@@ -226,4 +231,74 @@ func TestResolveActionCommand_AntigravityExternalAuthWithoutManagedConfig(t *tes
 			t.Fatalf("error = %q, want external auth hint", err.Error())
 		}
 	}
+}
+
+func TestCheckLaunch_Antigravity(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell script stub is Unix-only")
+	}
+
+	writeFakeAgy := func(t *testing.T, script string) {
+		t.Helper()
+		binDir := t.TempDir()
+		path := filepath.Join(binDir, "agy")
+		if err := os.WriteFile(path, []byte("#!/bin/sh\n"+script+"\n"), 0o755); err != nil {
+			t.Fatalf("writing fake agy: %v", err)
+		}
+		t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	}
+
+	t.Run("exit 0 reports logged in", func(t *testing.T) {
+		writeFakeAgy(t, `if [ "$1" = "login" ] && [ "$2" = "--status" ]; then echo "Signed in"; exit 0; fi; exit 99`)
+		ec := &pipeline.ExecutionContext{
+			ProfileName: "antigravity",
+			Profile: profile.Profile{
+				Environment: profile.EnvironmentHost,
+				Launch:      profile.LaunchAntigravity,
+			},
+		}
+		res, err := CheckLaunch(context.Background(), ec)
+		if err != nil {
+			t.Fatalf("CheckLaunch() error: %v", err)
+		}
+		if !res.Supported || !res.LoggedIn {
+			t.Fatalf("CheckLaunch() = %+v, want Supported=true LoggedIn=true", res)
+		}
+	})
+
+	t.Run("exit 1 reports not logged in", func(t *testing.T) {
+		writeFakeAgy(t, `if [ "$1" = "login" ] && [ "$2" = "--status" ]; then echo "Error: not signed in" >&2; exit 1; fi; exit 99`)
+		ec := &pipeline.ExecutionContext{
+			ProfileName: "antigravity",
+			Profile: profile.Profile{
+				Environment: profile.EnvironmentHost,
+				Launch:      profile.LaunchAntigravity,
+			},
+		}
+		res, err := CheckLaunch(context.Background(), ec)
+		if err != nil {
+			t.Fatalf("CheckLaunch() error: %v", err)
+		}
+		if !res.Supported || res.LoggedIn {
+			t.Fatalf("CheckLaunch() = %+v, want Supported=true LoggedIn=false", res)
+		}
+	})
+
+	t.Run("external auth skips check", func(t *testing.T) {
+		ec := &pipeline.ExecutionContext{
+			ProfileName: "antigravity",
+			Profile: profile.Profile{
+				Environment: profile.EnvironmentHost,
+				Launch:      profile.LaunchAntigravity,
+				Env:         map[string]string{"GEMINI_API_KEY": "test-key"},
+			},
+		}
+		res, err := CheckLaunch(context.Background(), ec)
+		if err != nil {
+			t.Fatalf("CheckLaunch() error: %v", err)
+		}
+		if res.Supported {
+			t.Fatalf("CheckLaunch() = %+v, want Supported=false for external auth", res)
+		}
+	})
 }

@@ -74,7 +74,7 @@ aw はホストの Cursor のトークン（macOS の Keychain や `~/.config/cu
 
 `GEMINI_API_KEY`（`settings.json` の `"modelProvider": "gemini"` と併用）や `AGY_ADC_AUTH=true`（GCP ADC と併用）を使う場合は、`auth` を省略して `env` / `mounts` で管理してください。`aw manifest` では `GEMINI_API_KEY`、`GOOGLE_GEMINI_BASE_URL`、`AGY_ADC_AUTH` および `~/.config/gcloud/application_default_credentials.json` が自動的に Secret に取り込まれます。
 
-aw はホストの Antigravity の認証情報（OS キーリングや `~/.gemini/antigravity-cli/antigravity-oauth-token`）を読みません。
+aw はホストの Antigravity の認証情報（OS キーリング、`~/.gemini/antigravity-unified-session`、`~/.gemini/antigravity-cli/antigravity-oauth-token`）を読みません。
 
 ## `auth.on_launch.check`
 

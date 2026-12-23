@@ -88,7 +88,7 @@ func Generate(opts Options) ([]Resource, error) {
 	}
 	resources = append(resources, initCM)
 
-	toolCM, err := renderToolConfigMap(name, namespace, tool, opts.HomeDir, opts.Profile)
+	toolCM, toolConfigItems, err := renderToolConfigMap(name, namespace, tool, opts.HomeDir, opts.Profile)
 	if err != nil {
 		return nil, fmt.Errorf("rendering tool configmap: %w", err)
 	}
@@ -126,7 +126,7 @@ func Generate(opts Options) ([]Resource, error) {
 		}
 	}
 
-	dep, err := renderDeployment(name, namespace, imageName, opts.Profile, cenv, effectiveSC, hasToolConfig, labels)
+	dep, err := renderDeployment(name, namespace, imageName, opts.Profile, cenv, effectiveSC, hasToolConfig, toolConfigItems, labels)
 	if err != nil {
 		return nil, fmt.Errorf("rendering deployment: %w", err)
 	}
