@@ -408,10 +408,11 @@ func (w *WorktreeConfig) EffectiveBase() string {
 // AuthConfig ties authentication behavior to a profile. It does not store
 // tokens or API keys; those remain in each tool's own credential store.
 type AuthConfig struct {
-	OnLaunch *OnLaunchAuthConfig `yaml:"on_launch,omitempty"`
-	Codex    *CodexAuthConfig    `yaml:"codex,omitempty"`
-	Claude   *ClaudeAuthConfig   `yaml:"claude,omitempty"`
-	OpenCode *OpenCodeAuthConfig `yaml:"opencode,omitempty"`
+	OnLaunch    *OnLaunchAuthConfig    `yaml:"on_launch,omitempty"`
+	Codex       *CodexAuthConfig       `yaml:"codex,omitempty"`
+	Claude      *ClaudeAuthConfig      `yaml:"claude,omitempty"`
+	OpenCode    *OpenCodeAuthConfig    `yaml:"opencode,omitempty"`
+	Antigravity *AntigravityAuthConfig `yaml:"antigravity,omitempty"`
 }
 
 // OnLaunchAuthConfig controls optional auth checks before a normal `aw <profile>`
@@ -497,6 +498,18 @@ type OpenCodeAuthConfig struct {
 	LoginArgs []string `yaml:"login_args,omitempty"`
 }
 
+type AntigravityAuthConfig struct {
+	LoginMode AntigravityLoginMode `yaml:"login_mode,omitempty"`
+	LoginArgs []string             `yaml:"login_args,omitempty"`
+}
+
+type AntigravityLoginMode string
+
+const (
+	AntigravityLoginModeNoBrowser AntigravityLoginMode = "no-browser"
+	AntigravityLoginModeBrowser   AntigravityLoginMode = "browser"
+)
+
 // Environment specifies where the main process runs.
 type Environment string
 
@@ -509,11 +522,12 @@ const (
 type LaunchMode string
 
 const (
-	LaunchShell    LaunchMode = "shell"
-	LaunchClaude   LaunchMode = "claude"
-	LaunchCodex    LaunchMode = "codex"
-	LaunchOpenCode LaunchMode = "opencode"
-	LaunchCursor   LaunchMode = "cursor"
+	LaunchShell       LaunchMode = "shell"
+	LaunchClaude      LaunchMode = "claude"
+	LaunchCodex       LaunchMode = "codex"
+	LaunchOpenCode    LaunchMode = "opencode"
+	LaunchCursor      LaunchMode = "cursor"
+	LaunchAntigravity LaunchMode = "antigravity"
 )
 
 // EffectiveTool returns the AI tool name based on the launch mode.
@@ -527,6 +541,8 @@ func (p *Profile) EffectiveTool() string {
 		return "opencode"
 	case LaunchCursor:
 		return "cursor"
+	case LaunchAntigravity:
+		return "antigravity"
 	default:
 		return ""
 	}

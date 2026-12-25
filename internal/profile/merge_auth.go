@@ -10,10 +10,11 @@ func mergeAuth(base, override *AuthConfig) *AuthConfig {
 		return cloneAuth(override)
 	}
 	return &AuthConfig{
-		OnLaunch: mergeOnLaunchAuth(base.OnLaunch, override.OnLaunch),
-		Codex:    mergeCodexAuth(base.Codex, override.Codex),
-		Claude:   mergeClaudeAuth(base.Claude, override.Claude),
-		OpenCode: mergeOpenCodeAuth(base.OpenCode, override.OpenCode),
+		OnLaunch:    mergeOnLaunchAuth(base.OnLaunch, override.OnLaunch),
+		Codex:       mergeCodexAuth(base.Codex, override.Codex),
+		Claude:      mergeClaudeAuth(base.Claude, override.Claude),
+		OpenCode:    mergeOpenCodeAuth(base.OpenCode, override.OpenCode),
+		Antigravity: mergeAntigravityAuth(base.Antigravity, override.Antigravity),
 	}
 }
 
@@ -94,6 +95,23 @@ func mergeOpenCodeAuth(base, override *OpenCodeAuthConfig) *OpenCodeAuthConfig {
 	return &merged
 }
 
+func mergeAntigravityAuth(base, override *AntigravityAuthConfig) *AntigravityAuthConfig {
+	if override == nil {
+		return cloneAntigravityAuth(base)
+	}
+	if base == nil {
+		return cloneAntigravityAuth(override)
+	}
+	merged := *base
+	if override.LoginMode != "" {
+		merged.LoginMode = override.LoginMode
+	}
+	if override.LoginArgs != nil {
+		merged.LoginArgs = slices.Clone(override.LoginArgs)
+	}
+	return &merged
+}
+
 func relativeAuth(defaults, effective *AuthConfig) *AuthConfig {
 	if effective == nil {
 		return nil
@@ -111,7 +129,8 @@ func equalAuth(a, b *AuthConfig) bool {
 	return equalOnLaunchAuth(a.OnLaunch, b.OnLaunch) &&
 		equalCodexAuth(a.Codex, b.Codex) &&
 		equalClaudeAuth(a.Claude, b.Claude) &&
-		equalOpenCodeAuth(a.OpenCode, b.OpenCode)
+		equalOpenCodeAuth(a.OpenCode, b.OpenCode) &&
+		equalAntigravityAuth(a.Antigravity, b.Antigravity)
 }
 
 func equalOnLaunchAuth(a, b *OnLaunchAuthConfig) bool {
@@ -149,15 +168,24 @@ func equalOpenCodeAuth(a, b *OpenCodeAuthConfig) bool {
 		slices.Equal(a.LoginArgs, b.LoginArgs)
 }
 
+func equalAntigravityAuth(a, b *AntigravityAuthConfig) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return a.LoginMode == b.LoginMode &&
+		slices.Equal(a.LoginArgs, b.LoginArgs)
+}
+
 func cloneAuth(cfg *AuthConfig) *AuthConfig {
 	if cfg == nil {
 		return nil
 	}
 	return &AuthConfig{
-		OnLaunch: cloneOnLaunchAuth(cfg.OnLaunch),
-		Codex:    cloneCodexAuth(cfg.Codex),
-		Claude:   cloneClaudeAuth(cfg.Claude),
-		OpenCode: cloneOpenCodeAuth(cfg.OpenCode),
+		OnLaunch:    cloneOnLaunchAuth(cfg.OnLaunch),
+		Codex:       cloneCodexAuth(cfg.Codex),
+		Claude:      cloneClaudeAuth(cfg.Claude),
+		OpenCode:    cloneOpenCodeAuth(cfg.OpenCode),
+		Antigravity: cloneAntigravityAuth(cfg.Antigravity),
 	}
 }
 
@@ -188,6 +216,15 @@ func cloneClaudeAuth(cfg *ClaudeAuthConfig) *ClaudeAuthConfig {
 }
 
 func cloneOpenCodeAuth(cfg *OpenCodeAuthConfig) *OpenCodeAuthConfig {
+	if cfg == nil {
+		return nil
+	}
+	clone := *cfg
+	clone.LoginArgs = slices.Clone(cfg.LoginArgs)
+	return &clone
+}
+
+func cloneAntigravityAuth(cfg *AntigravityAuthConfig) *AntigravityAuthConfig {
 	if cfg == nil {
 		return nil
 	}

@@ -82,7 +82,9 @@ func CheckLaunch(ctx context.Context, ec *pipeline.ExecutionContext) (CheckResul
 	}
 
 	switch tool {
-	case "codex", "claude":
+	// `codex login status`, `claude auth status --text`, and `agy login --status`
+	// all follow the exit-code contract: 0 when signed in, 1 when not signed in.
+	case "codex", "claude", "antigravity":
 		switch result.exitCode {
 		case 0:
 			return CheckResult{Supported: true, LoggedIn: true}, nil
@@ -145,6 +147,15 @@ func resolveActionCommand(p profile.Profile, action Action) (commandSpec, error)
 		return commandSpec{tool: tool, command: buildOpenCodeCommand(action, cfg)}, nil
 	case "cursor":
 		return commandSpec{tool: tool, command: buildCursorCommand(action)}, nil
+	case "antigravity":
+		if usesExternalAuth(p, tool) && (p.Auth == nil || p.Auth.Antigravity == nil) {
+			return commandSpec{}, fmt.Errorf("この profile は Antigravity の外部認証を使っています。`auth.antigravity` ではなく env / mounts / 外部資格情報を確認してください")
+		}
+		cfg := profile.AntigravityAuthConfig{}
+		if p.Auth != nil && p.Auth.Antigravity != nil {
+			cfg = *p.Auth.Antigravity
+		}
+		return commandSpec{tool: tool, command: buildAntigravityCommand(action, cfg)}, nil
 	default:
 		return commandSpec{}, fmt.Errorf("unsupported auth tool: %q", tool)
 	}
@@ -233,6 +244,26 @@ func buildCursorCommand(action Action) []string {
 	}
 }
 
+func buildAntigravityCommand(action Action, cfg profile.AntigravityAuthConfig) []string {
+	switch action {
+	case ActionLogin:
+		cmd := []string{"agy", "login"}
+		switch cfg.LoginMode {
+		case "", profile.AntigravityLoginModeNoBrowser:
+			cmd = append(cmd, "--no-browser")
+		case profile.AntigravityLoginModeBrowser:
+			// Explicit browser login.
+		}
+		return append(cmd, cfg.LoginArgs...)
+	case ActionLogout:
+		return []string{"agy", "logout"}
+	case ActionStatus:
+		return []string{"agy", "login", "--status"}
+	default:
+		return []string{"agy", "login", "--no-browser"}
+	}
+}
+
 func runHostCommand(ctx context.Context, command []string) error {
 	path, err := exec.LookPath(command[0])
 	if err != nil {
@@ -299,6 +330,8 @@ func usesExternalAuth(p profile.Profile, tool string) bool {
 		return hasAnyEnv(p.Env, "OPENAI_API_KEY", "CODEX_ACCESS_TOKEN")
 	case "cursor":
 		return hasAnyEnv(p.Env, "CURSOR_API_KEY")
+	case "antigravity":
+		return hasAnyEnv(p.Env, "GEMINI_API_KEY", "AGY_ADC_AUTH")
 	default:
 		return false
 	}

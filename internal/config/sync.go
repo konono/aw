@@ -56,6 +56,30 @@ var CursorSyncSpec = ToolSyncSpec{
 	Files: []string{"cli-config.json"},
 }
 
+// AntigravitySyncSpec syncs Antigravity CLI config from ~/.gemini while
+// preserving session data (antigravity-cli/brain/, antigravity-cli/conversations/)
+// and in-container credentials (antigravity-unified-session,
+// antigravity-cli/antigravity-oauth-token).
+// Host OAuth credentials are deliberately not copied: aw never reads
+// Antigravity tokens from the OS keyring or host files.
+var AntigravitySyncSpec = ToolSyncSpec{
+	Files: []string{
+		"GEMINI.md",
+		filepath.Join("antigravity-cli", "settings.json"),
+		filepath.Join("antigravity-cli", "keybindings.json"),
+		filepath.Join("config", "config.json"),
+		filepath.Join("config", "mcp_config.json"),
+		filepath.Join("config", "hooks.json"),
+	},
+	Dirs: []string{
+		filepath.Join("antigravity-cli", "themes"),
+		filepath.Join("antigravity-cli", "skills"),
+		filepath.Join("config", "skills"),
+		filepath.Join("config", "rules"),
+		filepath.Join("config", "plugins"),
+	},
+}
+
 // Syncer syncs host AI tool settings to the container-side staging directory.
 type Syncer interface {
 	SyncToolSettings(srcDir, dstDir string, spec ToolSyncSpec) error
@@ -125,6 +149,10 @@ func copyFileIfExists(src, dst string) error {
 		return err
 	}
 
+	if err := os.MkdirAll(filepath.Dir(dst), 0755); err != nil {
+		return err
+	}
+
 	dstFile, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, srcInfo.Mode())
 	if err != nil {
 		return err
@@ -181,6 +209,10 @@ func syncPatchedFile(src, dst string, patcher Patcher) error {
 	patched, err := patcher(data)
 	if err != nil {
 		return fmt.Errorf("patching file: %w", err)
+	}
+
+	if err := os.MkdirAll(filepath.Dir(dst), 0755); err != nil {
+		return err
 	}
 
 	return os.WriteFile(dst, patched, 0644)
@@ -247,6 +279,8 @@ func ToolSyncSpecFor(tool, codexCredentialsStore, codexSeedFromHost string) *Too
 		return &OpenCodeSyncSpec
 	case "cursor":
 		return &CursorSyncSpec
+	case "antigravity":
+		return &AntigravitySyncSpec
 	default:
 		return nil
 	}

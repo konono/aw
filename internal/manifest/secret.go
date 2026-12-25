@@ -248,11 +248,11 @@ func effectiveSecretsConfig(p profile.Profile, homeDir string) *profile.SecretsC
 	return autoDetectSecrets(p, homeDir)
 }
 
-func autoDetectSecrets(p profile.Profile, homeDir string) *profile.SecretsConfig {
-	var envVars []string
-	var files []profile.SecretFile
-
-	knownEnvVars := []string{
+func knownEnvVarsForTool(tool string) []string {
+	if tool == "antigravity" {
+		return []string{"GEMINI_API_KEY", "GOOGLE_GEMINI_BASE_URL", "AGY_ADC_AUTH"}
+	}
+	return []string{
 		"ANTHROPIC_API_KEY",
 		"CLAUDE_CODE_USE_VERTEX", "ANTHROPIC_VERTEX_PROJECT_ID",
 		"CLOUD_ML_PROJECT_ID", "GCP_PROJECT_ID",
@@ -262,7 +262,14 @@ func autoDetectSecrets(p profile.Profile, homeDir string) *profile.SecretsConfig
 		"OPENAI_API_KEY", "OPENAI_ORG_ID",
 		"CURSOR_API_KEY",
 	}
-	for _, v := range knownEnvVars {
+}
+
+func autoDetectSecrets(p profile.Profile, homeDir string) *profile.SecretsConfig {
+	var envVars []string
+	var files []profile.SecretFile
+
+	tool := p.EffectiveTool()
+	for _, v := range knownEnvVarsForTool(tool) {
 		if os.Getenv(v) != "" {
 			envVars = append(envVars, v)
 		}
@@ -277,7 +284,6 @@ func autoDetectSecrets(p profile.Profile, homeDir string) *profile.SecretsConfig
 		})
 	}
 
-	tool := p.EffectiveTool()
 	cenv := containerenv.FromUser(p.EffectiveContainerUser())
 	if path := detectToolAuthFile(tool, homeDir); path != "" {
 		files = append(files, profile.SecretFile{

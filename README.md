@@ -131,7 +131,7 @@ aw completion zsh                 # .zshrc に書く内容を表示
 │  ┌─ コンテナ（使い捨て）───────────────────────────────────┐  │
 │  │                                                         │  │
 │  │  AI エージェント（承認なしで実行）                      │  │
-│  │  Claude Code / Codex / OpenCode / Cursor                │  │
+│  │  Claude Code / Codex / OpenCode / Cursor / Antigravity  │  │
 │  │                                                         │  │
 │  │  ├── プロジェクト  ← bind mount (RW)                    │  │
 │  │  ├── .gitconfig    ← bind mount (RO)                    │  │
@@ -308,6 +308,7 @@ profiles:
 | `codex` | Codex | Debian 13 |
 | `opencode` | OpenCode | Debian 13 |
 | `cursor` | Cursor CLI | Debian 13 |
+| `antigravity` | Antigravity CLI (`agy`) | Debian 13 |
 | `shell` | bash | Debian 13 |
 | `debian12-shell` | bash | Debian 12 |
 | `ubi9-shell` | bash | UBI 9 |
@@ -320,7 +321,7 @@ profiles:
 aw [profile]                  # プロファイルを起動（省略時はデフォルト）
 aw [profile] -- <command>     # ツールの代わりに任意のコマンドを実行
 aw profiles                   # プロファイル一覧
-aw login <tool>               # 認証（claude / codex / opencode / cursor）
+aw login <tool>               # 認証（claude / codex / opencode / cursor / antigravity）
 aw auth status <tool>         # 認証状態の確認
 aw init                       # スターター設定を書き出す
 aw init dockerfile [profile]  # 公式イメージを土台にした Dockerfile の雛形を書き出す

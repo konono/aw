@@ -29,7 +29,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        tool: [base, claude, codex, opencode, cursor]
+        tool: [base, claude, codex, opencode, cursor, antigravity]
         os: [debian13]
     steps:
       - uses: actions/checkout@v5
@@ -91,7 +91,7 @@ jobs:
         with:
           script: |
             const tag = `pr-${{ github.event.pull_request.number }}`;
-            const tools = ['base', 'claude', 'codex', 'opencode', 'cursor'];
+            const tools = ['base', 'claude', 'codex', 'opencode', 'cursor', 'antigravity'];
             const lines = [
               '### 🐳 Preview images published',
               '',
@@ -142,7 +142,7 @@ jobs:
             const pr = ${{ github.event.pull_request.number }};
             const exactTag = `pr-${pr}-debian13`;
             const org = context.repo.owner;
-            for (const tool of ['base', 'claude', 'codex', 'opencode', 'cursor']) {
+            for (const tool of ['base', 'claude', 'codex', 'opencode', 'cursor', 'antigravity']) {
               const pkg = `aw-${tool}`;
               try {
                 const { data: versions } = await github.rest.packages.getAllPackageVersionsForPackageOwnedByUser({

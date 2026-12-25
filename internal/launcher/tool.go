@@ -17,10 +17,11 @@ import (
 // toolContainerCommands maps tool names to the command used in container mode.
 // These differ from host mode because containers run with elevated permissions.
 var toolContainerCommands = map[string][]string{
-	"claude":   {"claude", "--permission-mode", "bypassPermissions"},
-	"codex":    {"codex", "--no-daemon", "-a", "never"},
-	"opencode": {"opencode"},
-	"cursor":   {"agent", "--force"},
+	"claude":      {"claude", "--permission-mode", "bypassPermissions"},
+	"codex":       {"codex", "--no-daemon", "-a", "never"},
+	"opencode":    {"opencode"},
+	"cursor":      {"agent", "--force"},
+	"antigravity": {"agy", "--dangerously-skip-permissions"},
 }
 
 // ToolContainerCommand returns a copy of the container command for the given tool.

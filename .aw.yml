@@ -2,7 +2,7 @@
 # These profiles verify tool installation across all OS templates.
 
 profiles:
-  # ── apt mode (default): 5 OS × 4 tools + shell ──────────────────
+  # ── apt mode (default): 5 OS × 5 tools + shell ──────────────────
   test-debian13-shell:
     os: debian13
     launch: shell
@@ -18,6 +18,9 @@ profiles:
   test-debian12-cursor:
     os: debian12
     launch: cursor
+  test-debian12-antigravity:
+    os: debian12
+    launch: antigravity
   test-debian13-claude:
     os: debian13
     launch: claude
@@ -30,6 +33,9 @@ profiles:
   test-debian13-cursor:
     os: debian13
     launch: cursor
+  test-debian13-antigravity:
+    os: debian13
+    launch: antigravity
   test-ubi9-claude:
     os: ubi9
     launch: claude
@@ -42,6 +48,9 @@ profiles:
   test-ubi9-cursor:
     os: ubi9
     launch: cursor
+  test-ubi9-antigravity:
+    os: ubi9
+    launch: antigravity
   test-ubi10-claude:
     os: ubi10
     launch: claude
@@ -54,6 +63,9 @@ profiles:
   test-ubi10-cursor:
     os: ubi10
     launch: cursor
+  test-ubi10-antigravity:
+    os: ubi10
+    launch: antigravity
   test-ubuntu2604-claude:
     os: ubuntu2604
     launch: claude
@@ -66,6 +78,9 @@ profiles:
   test-ubuntu2604-cursor:
     os: ubuntu2604
     launch: cursor
+  test-ubuntu2604-antigravity:
+    os: ubuntu2604
+    launch: antigravity
   # ── development profile ──────────────────────────────────────────
   dev:
     launch: claude

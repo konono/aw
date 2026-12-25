@@ -44,7 +44,7 @@ ssh_agent_forwarding: false   # forward SSH agent socket (default: false, prefer
 
 profiles:
   shell:
-    launch: shell             # "shell", "claude", "codex", "opencode", "cursor"
+    launch: shell             # "shell", "claude", "codex", "opencode", "cursor", "antigravity"
 
   claude:
     launch: claude
@@ -62,6 +62,11 @@ profiles:
     launch: cursor
     # `aw auth login cursor` -> `agent login`
     # API key で使う場合は auth を省略し、env: CURSOR_API_KEY で認証
+
+  antigravity:
+    launch: antigravity
+    # `aw auth login antigravity` -> `agy login --no-browser`
+    # Gemini API key (GEMINI_API_KEY) / GCP ADC (AGY_ADC_AUTH=true) で使う場合は auth を省略し、env / mounts で認証
 
   debian12-shell:
     os: debian12
@@ -148,6 +153,9 @@ profiles:
   #     opencode:
   #       provider: openai
   #       method: api-key
+  #       login_args: []
+  #     antigravity:
+  #       login_mode: no-browser      # no-browser | browser
   #       login_args: []
   #
   #   # ── Git worktree automation ───────────────────────────────────

@@ -64,6 +64,8 @@ func (c Config) ToolDir(tool string) string {
 		return path.Join(c.Home, ".config", "opencode")
 	case "cursor":
 		return path.Join(c.Home, ".cursor")
+	case "antigravity":
+		return path.Join(c.Home, ".gemini")
 	default:
 		return ""
 	}

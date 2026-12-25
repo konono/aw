@@ -55,6 +55,13 @@ var tools = map[string]ToolSpec{
 		DefaultHomeSubdir: ".cursor",
 		InstallHint:       "Install Cursor CLI: curl https://cursor.com/install -fsS | bash",
 	},
+	"antigravity": {
+		Binary:            "agy",
+		DisplayName:       "Antigravity",
+		InstallScript:     "curl -fsSL https://antigravity.google/cli/install.sh -o /tmp/aw-install-antigravity.sh && bash /tmp/aw-install-antigravity.sh && rm -f /tmp/aw-install-antigravity.sh && { [ -f $HOME/.local/bin/agy ] || { mkdir -p $HOME/.local/bin && ln -sf $(command -v agy) $HOME/.local/bin/agy; }; }",
+		DefaultHomeSubdir: ".gemini",
+		InstallHint:       "Install Antigravity CLI: curl -fsSL https://antigravity.google/cli/install.sh | bash",
+	},
 }
 
 // Names returns the sorted list of all registered tool names.

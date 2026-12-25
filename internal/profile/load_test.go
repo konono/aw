@@ -146,6 +146,7 @@ func assertStarterProfiles(t *testing.T, cfg *Config) {
 		{name: "codex", launch: LaunchCodex, os: OSDebian13},
 		{name: "opencode", launch: LaunchOpenCode, os: OSDebian13},
 		{name: "cursor", launch: LaunchCursor, os: OSDebian13},
+		{name: "antigravity", launch: LaunchAntigravity, os: OSDebian13},
 		{name: "debian12-shell", launch: LaunchShell, os: OSDebian12},
 		{name: "ubi9-shell", launch: LaunchShell, os: OSUBI9},
 		{name: "ubi10-shell", launch: LaunchShell, os: OSUBI10},

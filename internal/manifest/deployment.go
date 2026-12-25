@@ -13,7 +13,7 @@ import (
 	"github.com/konono/aw/v4/internal/toolinfo"
 )
 
-func renderDeployment(name, namespace, imageName string, p profile.Profile, cenv containerenv.Config, sc *profile.SecretsConfig, hasToolConfig bool, labels map[string]string) (Resource, error) {
+func renderDeployment(name, namespace, imageName string, p profile.Profile, cenv containerenv.Config, sc *profile.SecretsConfig, hasToolConfig bool, toolConfigItems []configMapItem, labels map[string]string) (Resource, error) {
 	k := p.Kubernetes
 	mode := k.EffectiveMode()
 	tool := p.EffectiveTool()
@@ -35,7 +35,7 @@ func renderDeployment(name, namespace, imageName string, p profile.Profile, cenv
 		"serviceAccountName": sa,
 		"securityContext":    podSecurityContext(),
 		"containers":        []interface{}{container},
-		"volumes":           buildVolumes(name, k, hasSecretFiles, hasToolConfig),
+		"volumes":           buildVolumes(name, k, hasSecretFiles, hasToolConfig, toolConfigItems),
 	}
 
 	if k != nil && len(k.NodeSelector) > 0 {
@@ -232,7 +232,7 @@ func buildVolumeMounts(toolDir string, hasSecretFiles, hasToolConfig bool, sc *p
 	return mounts
 }
 
-func buildVolumes(name string, k *profile.KubernetesConfig, hasSecretFiles bool, hasToolConfig bool) []map[string]interface{} {
+func buildVolumes(name string, k *profile.KubernetesConfig, hasSecretFiles bool, hasToolConfig bool, toolConfigItems []configMapItem) []map[string]interface{} {
 	volumes := []map[string]interface{}{
 		{
 			"name": "init-script",
@@ -244,13 +244,24 @@ func buildVolumes(name string, k *profile.KubernetesConfig, hasSecretFiles bool,
 	}
 
 	if hasToolConfig {
+		cmSpec := map[string]interface{}{
+			"name":     name + "-tool-config",
+			"optional": true,
+		}
+		if len(toolConfigItems) > 0 {
+			items := make([]map[string]string, len(toolConfigItems))
+			for i, it := range toolConfigItems {
+				items[i] = map[string]string{
+					"key":  it.Key,
+					"path": it.Path,
+				}
+			}
+			cmSpec["items"] = items
+		}
 		volumes = append(volumes,
 			map[string]interface{}{
-				"name": "tool-config-ro",
-				"configMap": map[string]interface{}{
-					"name":     name + "-tool-config",
-					"optional": true,
-				},
+				"name":      "tool-config-ro",
+				"configMap": cmSpec,
 			},
 			map[string]interface{}{
 				"name":     "tool-config",

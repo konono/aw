@@ -81,7 +81,7 @@ func resolveAuthTarget(cfg *profile.Config, target authTarget) (profile.Profile,
 	}
 
 	switch target.Name {
-	case "claude", "codex", "opencode", "cursor":
+	case "claude", "codex", "opencode", "cursor", "antigravity":
 		return buildToolAuthProfile(cfg, target.Name)
 	default:
 		return loadExplicitProfile(cfg, target.Name)
@@ -128,6 +128,8 @@ func buildToolAuthProfile(cfg *profile.Config, tool string) (profile.Profile, st
 		p.Launch = profile.LaunchOpenCode
 	case "cursor":
 		p.Launch = profile.LaunchCursor
+	case "antigravity":
+		p.Launch = profile.LaunchAntigravity
 	default:
 		return profile.Profile{}, "", fmt.Errorf("unknown tool %q", tool)
 	}

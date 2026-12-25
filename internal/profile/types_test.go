@@ -73,6 +73,11 @@ func TestProfile_EffectiveTool(t *testing.T) {
 			want:    "cursor",
 		},
 		{
+			name:    "launch antigravity returns antigravity",
+			profile: Profile{Launch: LaunchAntigravity},
+			want:    "antigravity",
+		},
+		{
 			name:    "launch shell returns empty",
 			profile: Profile{Launch: LaunchShell},
 			want:    "",

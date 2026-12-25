@@ -81,6 +81,7 @@ func TestToolDir(t *testing.T) {
 		{"codex", "/home/dev/.codex"},
 		{"opencode", "/home/dev/.config/opencode"},
 		{"cursor", "/home/dev/.cursor"},
+		{"antigravity", "/home/dev/.gemini"},
 		{"unknown", ""},
 	}
 	for _, tt := range tests {
@@ -104,6 +105,11 @@ func TestToolDataSymlinks(t *testing.T) {
 	wantCursor := "/home/dev/.config/cursor:/home/dev/.cursor"
 	if got != wantCursor {
 		t.Errorf("ToolDataSymlinks(cursor) = %q, want %q", got, wantCursor)
+	}
+
+	got = c.ToolDataSymlinks("antigravity")
+	if got != "" {
+		t.Errorf("ToolDataSymlinks(antigravity) = %q, want empty", got)
 	}
 
 	got = c.ToolDataSymlinks("claude")

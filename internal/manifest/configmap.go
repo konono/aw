@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"sort"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 
@@ -39,20 +41,25 @@ func renderInitConfigMap(name, namespace string) (Resource, error) {
 	return Resource{Kind: "ConfigMap", Name: name + "-init", YAML: data}, nil
 }
 
-func renderToolConfigMap(name, namespace, tool, homeDir string, p profile.Profile) (*Resource, error) {
+type configMapItem struct {
+	Key  string
+	Path string
+}
+
+func renderToolConfigMap(name, namespace, tool, homeDir string, p profile.Profile) (*Resource, []configMapItem, error) {
 	if tool == "" {
-		return nil, nil
+		return nil, nil, nil
 	}
 
 	spec := toolSyncSpec(tool, p)
 	if spec == nil {
-		return nil, nil
+		return nil, nil, nil
 	}
 
 	srcDir := toolinfo.HomePath(tool, homeDir)
-	cmData := collectToolConfigData(srcDir, *spec, tool)
+	cmData, items := collectToolConfigData(srcDir, *spec, tool)
 	if len(cmData) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 
 	cm := map[string]interface{}{
@@ -70,11 +77,11 @@ func renderToolConfigMap(name, namespace, tool, homeDir string, p profile.Profil
 
 	data, err := yaml.Marshal(cm)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	r := Resource{Kind: "ConfigMap", Name: name + "-tool-config", YAML: data}
-	return &r, nil
+	return &r, items, nil
 }
 
 func toolSyncSpec(tool string, p profile.Profile) *config.ToolSyncSpec {
@@ -90,9 +97,15 @@ func toolSyncSpec(tool string, p profile.Profile) *config.ToolSyncSpec {
 	return config.ToolSyncSpecFor(tool, credStore, seedHost)
 }
 
-func collectToolConfigData(srcDir string, spec config.ToolSyncSpec, tool string) map[string]string {
+func collectToolConfigData(srcDir string, spec config.ToolSyncSpec, tool string) (map[string]string, []configMapItem) {
 	data := make(map[string]string)
+	var items []configMapItem
+	hasNested := false
 	for _, f := range spec.Files {
+		// Host hook scripts reference host paths that don't exist in the pod.
+		if filepath.Base(f) == "hooks.json" {
+			continue
+		}
 		path := filepath.Join(srcDir, f)
 		content, err := os.ReadFile(path)
 		if err != nil {
@@ -104,12 +117,26 @@ func collectToolConfigData(srcDir string, spec config.ToolSyncSpec, tool string)
 				content = patched
 			}
 		}
-		if f == "settings.json" {
+		if filepath.Base(f) == "settings.json" {
 			content = stripHooksFromSettings(content)
 		}
-		data[f] = string(content)
+		slashPath := filepath.ToSlash(f)
+		// Kubernetes ConfigMap keys cannot contain '/'; encode subpaths and
+		// project them back to their nested path via volume items.
+		key := strings.ReplaceAll(slashPath, "/", "--")
+		if strings.Contains(slashPath, "/") {
+			hasNested = true
+		}
+		data[key] = string(content)
+		items = append(items, configMapItem{Key: key, Path: slashPath})
 	}
-	return data
+	if !hasNested {
+		return data, nil
+	}
+	sort.Slice(items, func(i, j int) bool {
+		return items[i].Path < items[j].Path
+	})
+	return data, items
 }
 
 // stripHooksFromSettings removes hooks from settings.json for K8s.

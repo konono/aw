@@ -130,7 +130,7 @@ type AuthCmd struct {
 }
 
 type authFlags struct {
-	Tool    string `arg:"" help:"Tool name (claude, codex, opencode, cursor) or profile name." completion-predictor:"tool"`
+	Tool    string `arg:"" help:"Tool name (claude, codex, opencode, cursor, antigravity) or profile name." completion-predictor:"tool"`
 	Profile string `short:"p" name:"profile" help:"Explicit profile name."`
 }
 

@@ -224,6 +224,8 @@ profiles:
 - `claude`
 - `codex`
 - `opencode`
+- `cursor`
+- `antigravity`
 
 ### `worktree`（任意）
 
@@ -272,7 +274,7 @@ profiles:
 
 プロファイルに対する `aw auth ...` の動作と、起動時の認証状態チェック（任意）を制御します。
 
-通常は `aw auth login claude|codex|opencode|cursor` がメインのエントリポイントです。このコマンドはコンテナ（OS 未指定時は Debian 13）で実行するため、ホストにツールがインストールされていなくても動作します。`defaults` のイメージ関連設定（`os`、`image`、`dockerfile`、`image_pull_policy`、`container_runtime`、`container_user`、`ca_cert`、`build_env`）は引き継ぎます。`packages`、`env`、`mounts` などは引き継がず、信頼されていないプロジェクトの `image` / `dockerfile` も適用しません。
+通常は `aw auth login claude|codex|opencode|cursor|antigravity` がメインのエントリポイントです。このコマンドはコンテナ（OS 未指定時は Debian 13）で実行するため、ホストにツールがインストールされていなくても動作します。`defaults` のイメージ関連設定（`os`、`image`、`dockerfile`、`image_pull_policy`、`container_runtime`、`container_user`、`ca_cert`、`build_env`）は引き継ぎます。`packages`、`env`、`mounts` などは引き継がず、信頼されていないプロジェクトの `image` / `dockerfile` も適用しません。
 
 Codex の場合、`aw auth login codex` はデフォルトで `codex login --device-auth` を実行します。コンテナや Podman machine 内ではブラウザコールバックが不安定なためです。明示的に localhost コールバックフローを使いたい場合のみ `auth.codex.login_mode: browser` を設定してください。
 
@@ -317,6 +319,8 @@ profiles:
 - `claude.login_args` — `claude auth login` に追加する引数
 - `opencode.provider` / `opencode.method` — `opencode auth login` に渡すデフォルト値
 - `opencode.login_args` — `opencode auth login` に追加する引数
+- `antigravity.login_mode` — `no-browser`（デフォルト）または `browser`
+- `antigravity.login_args` — `agy login` に追加する引数
 
 ### `env`（任意）
 
@@ -676,6 +680,7 @@ profiles:
 - `codex`
 - `opencode`
 - `cursor`
+- `antigravity`
 - `debian12-shell`
 - `ubi9-shell`
 - `ubi10-shell`
@@ -698,7 +703,7 @@ aw init
 1. 少なくとも1つのプロファイルが存在すること
 2. `default` が設定されている場合、既存のプロファイルを指していること
 3. `environment` は必須で `host` または `container` であること
-4. `launch` は必須で `shell`、`claude`、`codex`、`opencode` のいずれかであること
+4. `launch` は必須で `shell`、`claude`、`codex`、`opencode`、`cursor`、`antigravity` のいずれかであること
 5. `os` はサポートされている組み込みテンプレートのいずれかであること
 6. `os` は `environment: container` の場合のみ有効
 7. `dockerfile` は `environment: container` の場合のみ有効
@@ -721,6 +726,7 @@ aw init
 24. `auth.codex.seed_from_host` が設定されている場合、`if_missing`、`always`、`never` のいずれかであること
 25. `auth.codex.persist_auth` が設定されている場合、現在は `stage` であること
 26. `auth.claude.login_mode` が設定されている場合、`browser`、`console`、`email`、`sso` のいずれかであること
+27. `auth.antigravity.login_mode` が設定されている場合、`no-browser`、`browser` のいずれかであること
 27. `reaper` は `environment: container` の場合のみ有効
 28. `reaper.timeout` は 0〜3600 の範囲であること
 29. `reaper.report-retention` は 0〜100 の範囲であること
@@ -800,7 +806,7 @@ profiles:
 
 ### secrets 設定
 
-`kubernetes.secrets` を省略すると、ホスト環境から既知の認証情報 (Vertex AI, Bedrock, GCP ADC, `OPENAI_API_KEY`, `CURSOR_API_KEY`, Codex の `~/.codex/auth.json` 等) を自動検出します。明示的に指定した場合は自動検出は無効になります。Cursor の OAuth トークン（macOS の Keychain）は自動検出しません。
+`kubernetes.secrets` を省略すると、ホスト環境から既知の認証情報 (Vertex AI, Bedrock, GCP ADC, `OPENAI_API_KEY`, `CURSOR_API_KEY`, Codex の `~/.codex/auth.json` 等。`antigravity` プロファイルでは `GEMINI_API_KEY`, `GOOGLE_GEMINI_BASE_URL`, `AGY_ADC_AUTH` と GCP ADC のみ) を自動検出します。明示的に指定した場合は自動検出は無効になります。Cursor や Antigravity の OAuth トークン（OS キーリング等）は自動検出しません。
 
 - `secrets.env` — ホストの環境変数を K8s Secret (envFrom) に転送
 - `secrets.files` — ホストのファイルを K8s Secret に埋め込み、Pod 内にマウント。`env` フィールドでマウントパスを環境変数として設定可能
