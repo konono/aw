@@ -6,6 +6,13 @@
 
 * `launch: zellij` and the `zellij:` profile section are no longer supported. Use `launch: shell`, `launch: claude`, or another supported launcher instead. For multi-pane layouts, run [zellij](https://zellij.dev) externally.
 
+## [8.1.0](https://github.com/konono/aw/compare/v8.0.0...v8.1.0) (2026-12-25)
+
+
+### Features
+
+* add Antigravity CLI support ([#240](https://github.com/konono/aw/issues/240)) ([3229296](https://github.com/konono/aw/commit/3229296c5d824f1547b4619fd316e9c76ca52df6))
+
 ## [8.0.0](https://github.com/konono/aw/compare/v7.2.0...v8.0.0) (2026-12-16)
 
 
